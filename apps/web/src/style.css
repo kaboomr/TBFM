@@ -230,3 +230,4 @@ svg text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .split .next { margin-bottom: 16px; }
 .row.head button { margin-left: 4px; }
 .badge { display: inline-block; border: 1px solid var(--warn); color: var(--warn); border-radius: 4px; padding: 0 6px; margin-right: 8px; font-size: 0.8125rem; font-weight: 700; }
+.flowName { display: inline-block; white-space: normal; max-width: 9.5rem; }

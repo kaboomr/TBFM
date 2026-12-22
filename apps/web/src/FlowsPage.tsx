@@ -354,7 +354,7 @@ function Crossings({ list, nameOf }: { list: RowCrossing[]; nameOf: (id: string)
   const lines = (show: (c: RowCrossing) => ReactNode): ReactNode => list.map((c) => <div key={c.rule}>{show(c)}</div>);
   return (
     <>
-      <td>{lines((c) => <>{utcSeconds(c.at)}<br /><small>{nameOf(c.rule)}</small></>)}</td>
+      <td>{lines((c) => <>{utcSeconds(c.at)}<br /><small className="flowName">{nameOf(c.rule)}</small></>)}</td>
       <td>{lines((c) => gapText(c.ahead))}</td>
       <td>{lines((c) => gapText(c.behind))}</td>
     </>
