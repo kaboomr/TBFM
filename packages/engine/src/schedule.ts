@@ -591,7 +591,7 @@ export function schedule(
   for (const s of slots) {
     const late = s.lostAt === null ? s.stops.find((x) => x.eta - x.sta > SCHEDULE.lateSec) : undefined;
     if (late) s.warnings.push(`Cannot make its time at ${late.point}: ${Math.round(late.eta - late.sta)} s late`);
-    if (needsHold(s, now)) s.warnings.push('Needs a hold: more delay than speed and vectors can absorb');
+    if (needsHold(s, now)) s.warnings.push('Large delay');
   }
   // A landing time is applied once, and then the slot is frozen with it.
   for (const id of Object.keys(controls)) controls[id] = without(controls[id], 'landAt');

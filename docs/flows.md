@@ -109,14 +109,14 @@ measures it another way. The miles shown beside each pair are those at the place
 ## When a route changes
 
 A new route, such as after a direct ([eta.md](eta.md#after-a-direct)), is used at the next update. The flight's crossing time moves, and so do the
-green gaps, stop and go and the suggested times. A flight whose new route misses the place leaves the flow, or is listed under
+green gaps and stop and go. A flight whose new route misses the place leaves the flow, or is listed under
 "Might be in a flow" if it passes nearby. Issued releases never move by themselves: one that no longer fits is marked.
 
 ## After a release is issued
 
 - The time never changes on its own.
 - It is checked again on every update, about every 15 seconds. If spacing no longer holds, a red
-  banner names the other flight and the shortfall, and offers a new time. Only you can accept it.
+  banner names the other flight and the shortfall. It does not offer another time.
 - Predictions move a little at every update, so a release is flagged only once it is more than 20 s short (ours). This is for
   the warning only. No time is ever planned that close.
 - If a flight has not left 2 minutes after its release, its slot is freed and it is offered the next one. Nobody else moves.
@@ -128,7 +128,7 @@ There is **no** "ignore changes of 2 minutes or less" rule. At 450 kt, 2 minutes
 ## Changing the miles while a flow runs
 
 Use the box beside the flow. Issued releases keep their times. The rest are worked out again. Issued ones
-that no longer fit are listed in red, each with a new time to accept.
+that no longer fit are listed in red.
 
 ## No cushion
 

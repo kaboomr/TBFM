@@ -8,7 +8,7 @@ const BOTTOM = 26;
 const RUNWAYS = 'All runways';
 
 /** Shown in words and by the kind of line too, never by colour alone. */
-const ABSORB: Record<Absorb, string> = { none: 'on time', speed: 'slow down', vectors: 'slow down and vectors', hold: 'needs a hold' };
+const ABSORB: Record<Absorb, string> = { none: 'on time', speed: 'small delay', vectors: 'medium delay', hold: 'large delay' };
 
 /** Hollow: may change. Half full: order frozen. A full square: frozen. */
 const Mark = ({ state }: { state: SlotState }) => (
@@ -94,7 +94,7 @@ export function Timeline({ airport, metering, now, chosen, onChoose }: {
             key={i.s.id} type="button" className={`sta ${i.how} ${chosen === i.s.id ? 'chosen' : ''}`} style={{ top: (rightAt[n] ?? 0) - LABEL_PX / 2 }} onClick={() => onChoose(i.s.id)}
             aria-label={`${i.s.callsign}, scheduled ${utcSeconds(i.sta)}, delay ${minutesOf(i.delay)}, ${ABSORB[i.how]}, ${i.s.state === 'frozen' ? 'frozen' : i.s.state === 'sequenceFrozen' ? 'order frozen' : 'planned'}`}
           >
-            <Mark state={i.s.state} /> {utcSeconds(i.sta)} <b>{i.s.callsign}</b>{here === RUNWAYS && <small> {i.s.runway}</small>} {i.how === 'hold' ? <em>{minutesOf(i.delay)} HOLD</em> : Math.abs(i.delay) >= VIEW.onTimeSec && <small>{minutesOf(i.delay)}</small>}
+            <Mark state={i.s.state} /> {utcSeconds(i.sta)} <b>{i.s.callsign}</b>{here === RUNWAYS && <small> {i.s.runway}</small>} {i.how === 'hold' ? <em>{minutesOf(i.delay)}</em> : Math.abs(i.delay) >= VIEW.onTimeSec && <small>{minutesOf(i.delay)}</small>}
           </button>
         ))}
         <b className="nowText">Now {utcSeconds(now)}</b>

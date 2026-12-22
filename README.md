@@ -68,7 +68,7 @@ npm run simulate -- KATL
 1. Open "Flows and releases" and tick a flow, or press "New flow".
 2. In the form, check which flights match and why, then save.
 3. Press "Ready now" for a departure, then "Release".
-4. Raise the miles in trail. The release turns red and a new time is offered.
+4. Raise the miles in trail. The release turns red, with the reason.
 5. Press the callsign to see the tightest place, other gaps, and taxi time. Drag it on the ladder to another gap.
 6. Tick "Also meet arrival times at KDFW", release a KDFW flight, and find it on the Arrivals page.
 

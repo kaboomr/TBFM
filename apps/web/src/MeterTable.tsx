@@ -10,7 +10,7 @@ const EARLY_DELAY_SEC = 30;
 function earlyJoin(s: Slot): string[] {
   const fix = s.stops.findIndex((x) => x.point === s.meterFix);
   const join = s.stops.slice(0, Math.max(0, fix)).find((x) => x.sta - x.eta >= EARLY_DELAY_SEC);
-  return join ? [`Cross ${join.point} at ${utcSeconds(join.sta)}: lose ${delay(join.sta - join.eta)} before it`] : [];
+  return join ? [`Scheduled at ${join.point} ${utcSeconds(join.sta)}, delay ${delay(join.sta - join.eta)}`] : [];
 }
 
 const STATES = { planned: 'Planned', sequenceFrozen: 'Order frozen', frozen: 'Frozen' } as const;
@@ -50,7 +50,7 @@ const COLUMNS: Column[] = [
   { key: 'runway', label: 'Runway', sort: (l) => l.s.runway, cell: (l) => l.s.runway },
   { key: 'eta', label: 'ETA at fix', numeric: true, sort: (l) => l.fix?.eta ?? Infinity, cell: (l) => (l.fix ? utcSeconds(l.fix.eta) : '–') },
   { key: 'sta', label: 'STA at fix', numeric: true, sort: (l) => l.fix?.sta ?? Infinity, cell: (l, r) => (l.fix ? <b>{utcSeconds(coarse(l.fix.sta, r))}</b> : '–') },
-  { key: 'delay', label: 'Delay to absorb', numeric: true, sort: (l) => delayOf(l.s), cell: (l, r) => delay(coarse(delayOf(l.s), r)) },
+  { key: 'delay', label: 'Delay at fix', numeric: true, sort: (l) => delayOf(l.s), cell: (l, r) => delay(coarse(delayOf(l.s), r)) },
   { key: 'lands', label: 'STA at runway', numeric: true, sort: (l) => landingOf(l.s), cell: (l, r) => <b>{utcSeconds(coarse(landingOf(l.s), r))}</b> },
   { key: 'total', label: 'Total delay', numeric: true, sort: (l) => landingDelayOf(l.s), cell: (l, r) => delay(coarse(landingDelayOf(l.s), r)) },
   { key: 'confidence', label: 'Confidence', sort: (l) => -l.doubts.length, cell: (l) => (l.doubts.length > 0 ? 'Low' : 'Normal') },
@@ -227,7 +227,7 @@ export function SlotDetails({ slot, before, airport, metering, now }: { slot: Sl
       </div>
       {waiting && (
         <div className="banner bad" role="alert">
-          <b>Before you do this:</b>
+          <b>This would break:</b>
           <ul>{waiting.problems.map((p) => <li key={p}>{p}</li>)}</ul>
           <div className="row">
             <button type="button" onClick={() => { metering.apply(waiting.change); setWaiting(null); }}>Do it anyway</button>

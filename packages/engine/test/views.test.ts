@@ -141,11 +141,11 @@ describe('moving a departure to another gap', () => {
     const t = tryMove(READY('DEP'), flights, ctx, 'DEP', T0 + 950);
     expect(t).toMatchObject({ exact: true, problems: [], moved: [], row: { release: T0 + 950 } });
   });
-  test('on top of an overflight: refused, with the reason and the next time that fits', () => {
+  test('on top of an overflight: refused, with the reason and no other time', () => {
     const flights = [toy({ id: 'A', crosses: first }), dep];
     const t = tryMove(READY('DEP'), flights, ctx, 'DEP', T0 + 500);
     expect(t.exact).toBe(false);
-    expect(t.problems[0]).toMatch(/DEP cannot have .*20 nm behind A.*next time that fits is/);
+    expect(t.problems[0]).toMatch(/^DEP cannot have \d\d:\d\d:\d\d: it would break “20 nm behind A”$/);
     expect((t.row?.release ?? 0) - T0).toBeGreaterThanOrEqual(659);
   });
   test('before it can be ready: refused, and the reason says so', () => {

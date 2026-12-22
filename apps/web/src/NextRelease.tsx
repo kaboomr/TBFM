@@ -33,7 +33,7 @@ export function NextRelease({ flows, tracker, now, nameOf }: { flows: Flows; tra
       );
     }
     const maybe = flows.unclear.find((u) => u.callsign === callsign);
-    if (maybe) return <p className="caution">{callsign} might be in {nameOf(maybe.rule)}: {maybe.reason}. Include or exclude it below first.</p>;
+    if (maybe) return <p className="caution">{callsign} might be in {nameOf(maybe.rule)}: {maybe.reason}.</p>;
     const track = Object.values(tracker.tracks).find((t) => t.report.callsign === callsign);
     if (!track) return <p className="hint">{callsign} is not connected.</p>;
     if (track.hasFlown) return <p className="hint">{callsign} is already flying.</p>;

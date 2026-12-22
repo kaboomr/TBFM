@@ -1,5 +1,5 @@
-import { Fragment, useMemo, useState, type ReactNode } from 'react';
-import { placeText, type AirborneRow, type AirportConfig, type DepartureRow, type FlowRule, type Neighbour, type RowCrossing } from '@tbfm/engine';
+import { Fragment, useState, type ReactNode } from 'react';
+import { placeText, type AirborneRow, type AirportConfig, type DepartureRow, type FlowPlan, type FlowRule, type Neighbour, type RowCrossing } from '@tbfm/engine';
 import { DepartureRunways } from './DepartureRunways.tsx';
 import { FlowForm } from './FlowForm.tsx';
 import { FlowMap } from './FlowMap.tsx';
@@ -33,17 +33,20 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const now = useNow();
   const [editing, setEditing] = useState<Preset | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [none, setNone] = useState<string | null>(null);
   /** The flow on the timeline and map. */
   const [shownId, setShownId] = useState('');
   /** The departure airport on the ladder. */
   const [homeId, setHomeId] = useState('');
-  /** A move the controller has asked for but not confirmed. Worked out again at each update. */
-  const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
+  /** Why the last time asked for was not given. */
+  const [refused, setRefused] = useState<string | null>(null);
   /** The flight just released from the ladder. */
   const [done, setDone] = useState<{ id: string; callsign: string; at: number; until: number; was: Given | null } | null>(null);
   const { rules, plan, problems, unclear, center } = flows;
   const active = rules.filter((r) => r.active);
+  const needOf = (t: FlowPlan['tooClose'][number]): string => {
+    const ahead = plan?.airborne.find((f) => f.id === t.trail.id)?.crossings.find((c) => c.rule === t.rule)?.ahead;
+    return `${(ahead?.id === t.lead.id ? ahead.needNm : rules.find((r) => r.id === t.rule)?.miles ?? 0).toFixed(0)} nm`;
+  };
   const nameOf = (id: string): string => rules.find((r) => r.id === id)?.name ?? '';
   const busy = (r: FlowRule): number => [...(plan?.departures ?? []), ...(plan?.airborne ?? [])].filter((f) => f.crossings.some((c) => c.rule === r.id)).length;
   // Until one is picked, show the one with most flights.
@@ -60,7 +63,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const airborne = plan?.airborne ?? [];
   const broken = departures.filter((d) => d.holds !== 'yes');
   const missed = departures.filter((d) => d.missedAt !== null);
-  // Spacing problems of an issued flight are listed with its new time instead.
+  // Spacing problems of an issued flight are listed with its release instead.
   const faults = problems.filter((p) => !p.ids.some((id) => broken.some((d) => d.id === id)));
   const lined = (id: string): number | null => flows.line?.departures.find((d) => d.id === id)?.release ?? null;
   // Releases are given for one airport at a time, because each is a different flying time from the place.
@@ -71,16 +74,14 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const waiting = departures.filter((d) => d.stage !== 'issued' && d.crossings.some((c) => c.rule === shown?.id) && here(d)).sort((a, b) => Number(a.stage === 'notReady') - Number(b.stage === 'notReady') || (lined(a.id) ?? Infinity) - (lined(b.id) ?? Infinity));
   const running = active.length > 0 && plan !== null;
   const { tryMove } = flows;
-  const trial = useMemo(() => (asked && running ? tryMove(asked.id, asked.at) : null), [asked, running, tryMove]);
-  const moving = departures.find((d) => d.id === asked?.id);
   /** Give a time, and keep what it had before, so that it can be undone. */
   const give = (d: DepartureRow, row: DepartureRow, at: number): void => {
     const issued = flows.flow.issued[d.id];
     flows.give(row, at);
-    setAsked(null);
+    setRefused(null);
     setDone({ id: d.id, callsign: d.callsign, at, until: now + 30, was: issued ? { issued, landing: flows.landings[d.id] } : null });
   };
-  /** Putting a flight in a gap gives it that time at once. Only a time that does not fit asks what to do. */
+  /** Putting a flight in a gap gives it that time at once. A time that does not fit is refused, with the reason and nothing else. */
   const place = (d: DepartureRow, at: number): void => {
     if (flows.flow.issued[d.id]?.at === at) return;
     const found = tryMove(d.id, at);
@@ -93,15 +94,12 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
     }
     if (!found?.exact || !found.row) {
       setDone(null);
-      setAsked({ id: d.id, at });
+      const was = flows.flow.issued[d.id]?.at;
+      setRefused(`${found?.problems.join('. ') || `${d.callsign} cannot have ${utcSeconds(at)}`}. ${was === undefined ? 'Not released' : `Its release is still ${utcSeconds(was)}`}`);
       return;
     }
     give(d, found.row, at);
     if (d.stage !== 'issued') setOpenId(null);
-  };
-  const confirmMove = (): void => {
-    const to = trial?.row?.release;
-    if (moving && trial?.row && to != null) give(moving, trial.row, to);
   };
   const undo = (): void => {
     const d = departures.find((x) => x.id === done?.id);
@@ -123,14 +121,12 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
         <div className="banner bad" role="alert">
           {broken.map((d) => (
             <p key={d.id}>
-              <b>{d.callsign}, released {utcSeconds(d.release ?? 0)}:</b> {d.problems.join('. ')}.{' '}
-              {d.offer !== null && <button type="button" onClick={() => flows.give(d, d.offer ?? 0)}>Give {utcSeconds(d.offer)} instead</button>}
+              <b>{d.callsign}, released {utcSeconds(d.release ?? 0)}:</b> {d.problems.join('. ')}.
             </p>
           ))}
           {missed.map((d) => (
             <p key={d.id}>
-              <b>{d.callsign} missed its release at {utcSeconds(d.missedAt ?? 0)}.</b> Its slot is free.{' '}
-              {d.release !== null && <button type="button" onClick={() => flows.give(d, d.release ?? 0)}>Give {utcSeconds(d.release)}</button>}
+              <b>{d.callsign} missed its release at {utcSeconds(d.missedAt ?? 0)}.</b> Its slot is free.
             </p>
           ))}
           {faults.map((p) => <p key={p.text}>{p.text}</p>)}
@@ -142,8 +138,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
           <ul>
             {plan.tooClose.slice(0, 10).map((t) => (
               <li key={t.rule + t.lead.id + t.trail.id}>
-                {t.trail.callsign} is {t.nm.toFixed(0)} nm ({(t.sec / 60).toFixed(1)} min) behind {t.lead.callsign}, {nameOf(t.rule)}. It must lose {delay(t.loseSec)}:{' '}
-                {t.slowTo ? `about ${t.slowTo.toKt} kt over the ground instead of ${t.slowTo.fromKt}` : 'slowing down is not enough, so it needs vectors'}.
+                {t.trail.callsign} is {t.nm.toFixed(0)} nm behind {t.lead.callsign}, {nameOf(t.rule)}. Needs {needOf(t)}.
               </li>
             ))}
           </ul>
@@ -204,23 +199,15 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
           {feed.tracker.publishedAt > 0 && nav.nav && !flows.settled ? 'Waiting for a second position from each flight, to learn which way it is going. 15 to 30 seconds. Issued releases are kept.' : 'Loading…'}
         </p>
       )}
-      {trial && moving && asked && (
-        <div className={`banner ${trial.exact ? '' : 'bad'}`} role="alert">
-          {trial.exact
-            ? <p><b>Move {moving.callsign} to wheels up {utcSeconds(asked.at)}?</b> {crossText(trial.row, nameOf)}</p>
-            : trial.problems.map((p) => <p key={p}><b>{p}.</b></p>)}
-          {trial.row && !trial.exact && <p>{crossText(trial.row, nameOf)}</p>}
-          {trial.moved.length > 0 && <p>This also moves {trial.moved.map((x) => `${x.callsign} from ${utcSeconds(x.from)} to ${utcSeconds(x.to)}`).join(', ')}.</p>}
-          {moving.stage === 'issued' && <p>{moving.callsign} already has {utcSeconds(moving.release ?? 0)}. You must give the pilot the new time.</p>}
-          <div className="row">
-            {trial.row && <button type="button" onClick={confirmMove}>{moving.stage === 'issued' ? 'Give' : 'Release at'} {utcSeconds(trial.row.release ?? 0)}</button>}
-            <button type="button" onClick={() => setAsked(null)}>Leave it as it is</button>
-          </div>
+      {refused && (
+        <div className="banner bad" role="alert">
+          <b>{refused}.</b>{' '}
+          <button type="button" onClick={() => setRefused(null)}>OK</button>
         </div>
       )}
       {done && done.until > now && departures.some((d) => d.id === done.id && d.stage === 'issued' && d.release === done.at) && (
         <div className="banner ok" role="status">
-          <b>{done.callsign} {done.was ? `moved from ${utcSeconds(done.was.issued.at)} to` : 'released:'} wheels up {utcSeconds(done.at)}.</b> Tell the pilot{done.was ? ' the new time' : ''}.{' '}
+          <b>{done.callsign} {done.was ? `moved from ${utcSeconds(done.was.issued.at)} to` : 'released:'} wheels up {utcSeconds(done.at)}.</b>{' '}
           <button type="button" onClick={undo}>Undo</button>
         </div>
       )}
@@ -247,7 +234,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                   <thead>
                     <tr className="plain">
                       <th>Callsign</th><th>To</th><th className="num">Ready</th><th className="num">Release</th><th className="num">Countdown</th><th className="num">Delay</th>
-                      <th>Status</th><th>Next step</th><th>Crosses</th><th>Ahead</th><th>Behind</th>
+                      <th>Status</th><th>Actions</th><th>Crosses</th><th>Ahead</th><th>Behind</th>
                     </tr>
                   </thead>
                   {[...new Set(departures.map((d) => d.departure))].sort().map((home) => (
@@ -260,15 +247,16 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                             <td>{d.arrival}</td>
                             <td className="num">{d.readyAt === null ? '–' : utcSeconds(d.readyAt)}</td>
                             <td className="num">
-                              {d.release === null ? 'none' : d.stage === 'notReady' ? <>next {utcSeconds(d.release)}<br /><small>{lined(d.id) === null || lined(d.id) === d.release ? '' : `suggested ${utcSeconds(lined(d.id) ?? 0)}, `}not held</small></> : (
+                              {d.stage === 'notReady' ? '–' : d.release === null ? 'none' : (
                                 <b>{utcSeconds(d.release)}</b>
                               )}
                             </td>
                             <td className="num">{countdown(d, now)}</td>
-                            <td className="num">{d.delaySec === null ? '–' : delay(d.delaySec)}</td>
-                            <td className="state">{stateText(d)}{d.cautions.length > 0 && <div className="caution">Check {[...new Set(d.cautions.map((c) => c.callsign))].join(', ')}: might conflict</div>}</td>
-                            <td><Next d={d} flows={flows} now={now} /></td>
-                            <Crossings list={d.crossings} nameOf={nameOf} />
+                            <td className="num">{d.delaySec === null || d.stage === 'notReady' ? '–' : delay(d.delaySec)}</td>
+                            <td className="state">{stateText(d)}{d.stage !== 'notReady' && d.cautions.length > 0 && <div className="caution">{[...new Set(d.cautions.map((c) => c.callsign))].join(', ')} might conflict</div>}</td>
+                            <td><Actions d={d} flows={flows} now={now} /></td>
+                            {/* Without a time there is nothing to show. */}
+                            <Crossings list={d.stage === 'notReady' ? [] : d.crossings} nameOf={nameOf} />
                           </tr>
                           {openId === d.id && <tr className="details"><td colSpan={11}><Details d={d} flows={flows} now={now} nameOf={nameOf} onMove={place} /></td></tr>}
                         </Fragment>
@@ -324,12 +312,9 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                         <Crossings list={f.crossings} nameOf={nameOf} />
                         <td className="notes">
                           {airborneNotes(f)}{' '}
-                          {f.sta !== null ? (
+                          {f.sta !== null && (
                             <button type="button" className="open" onClick={() => flows.control(f, { sta: undefined }, 'no longer has a time')}>Take the time away</button>
-                          ) : plan.tooClose.some((t) => t.trail.id === f.id) && f.crossings[0] && (
-                            <button type="button" className="open" onClick={() => setNone(flows.giveAirborne(f, f.crossings[0]?.rule ?? '') ? null : f.id)}>Give it a time</button>
                           )}
-                          {none === f.id && ' No time fits within 20 minutes.'}
                         </td>
                       </tr>
                     ))}
@@ -356,10 +341,6 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
 function countdown(d: DepartureRow, now: number): ReactNode {
   if (d.release === null || d.stage === 'notReady') return '–';
   return now < d.release ? delay(d.release - now) : <><b>GO</b>, {delay(now - d.release)} ago</>;
-}
-
-function crossText(d: DepartureRow | null, nameOf: (id: string) => string): string {
-  return (d?.crossings ?? []).map((c) => `Crosses ${utcSeconds(c.at)} for ${nameOf(c.rule)}${c.ahead ? `, ${c.ahead.nm.toFixed(0)} nm behind ${c.ahead.callsign}` : ''}${c.behind ? `, ${c.behind.nm.toFixed(0)} nm ahead of ${c.behind.callsign}` : ''}.`).join(' ');
 }
 
 function stateText(d: DepartureRow): string {
@@ -405,24 +386,24 @@ function MilesInput({ rule, onSet }: { rule: FlowRule; onSet: (miles: number) =>
   );
 }
 
-/** The one or two buttons a controller needs next. */
-function Next({ d, flows, now }: { d: DepartureRow; flows: Flows; now: number }) {
+/** The one or two buttons for each stage. */
+function Actions({ d, flows, now }: { d: DepartureRow; flows: Flows; now: number }) {
   const button = (text: string, act: () => void): ReactNode => <button type="button" onClick={act}>{text}</button>;
   return (
     <span className="row tight">
       {d.stage === 'notReady' && button('Ready now', () => flows.control(d, { readyAt: now }, 'is ready'))}
       {(d.stage === 'ready' || d.stage === 'exempt') && d.release !== null && button('Release', () => flows.give(d, d.release ?? 0))}
       {d.stage === 'issued' && button('Cancel release', () => flows.cancel(d))}
-      {d.stage === 'issued' && d.offer !== null && button(`Give ${utcSeconds(d.offer)}`, () => flows.give(d, d.offer ?? 0))}
     </span>
   );
 }
 
 function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Flows; now: number; nameOf: (id: string) => string; onMove: (d: DepartureRow, wheelsUp: number) => void }) {
   const control = flows.flow.controls[d.id] ?? {};
-  const { fitFor } = flows;
+  /** A flight that is not ready has no time, so nothing is said about one. */
+  const timed = d.stage !== 'notReady';
   const sid = flows.flights.find((f) => f.id === d.id)?.sid;
-  const gaps = useMemo(() => fitFor(d.id)?.ranges ?? [], [fitFor, d.id]);
+  const [at, setAt] = useState('');
   const [ready, setReady] = useState('');
   const [hold, setHold] = useState('');
   const settle = (text: string, use: (t: number) => void) => (e: React.FormEvent): void => {
@@ -433,12 +414,12 @@ function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Fl
   const where = (n: Neighbour): string => (Math.abs(n.spareNm) < 1 ? 'at the place itself' : `${Math.abs(n.spareNm).toFixed(0)} nm past it`);
   return (
     <>
-      {d.why && <p>Not earlier because: {d.why}.</p>}
+      {d.why && timed && <p>Not earlier because: {d.why}.</p>}
       {d.problems.map((p) => <p key={p}>{p}.</p>)}
-      {d.cautions.map((c) => <p key={c.rule + c.id} className="caution">{c.text}. Include or exclude it under “Might be in a flow”.</p>)}
+      {timed && d.cautions.map((c) => <p key={c.rule + c.id} className="caution">{c.text}.</p>)}
       {d.landing && <p>Landing time held at {d.arrival}: {utcSeconds(d.landing.at)} on runway {d.landing.runway}.</p>}
       {sid && <p>Path flown: {sid.code} from runway {sid.runways.join(' or ')}.</p>}
-      {d.crossings.flatMap((c) => ([['behind', c.ahead], ['ahead of', c.behind]] as const).flatMap(([side, n]) => (n ? [
+      {(timed ? d.crossings : []).flatMap((c) => ([['behind', c.ahead], ['ahead of', c.behind]] as const).flatMap(([side, n]) => (n ? [
         <p key={c.rule + side}>{nameOf(c.rule)}: {n.nm.toFixed(1)} nm ({delay(n.sec)}) {side} {n.callsign}. Tightest {where(n)}, {n.spareSec < -1 ? `${delay(-n.spareSec)} short` : `with ${delay(Math.max(0, n.spareSec))} to spare`}.</p>,
       ] : [])))}
       {d.stage !== 'issued' && (
@@ -463,14 +444,10 @@ function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Fl
           {(control.readyAt !== undefined || control.notBefore !== undefined) && <button type="button" onClick={() => flows.control(d, { readyAt: undefined, notBefore: undefined }, 'not ready, slot given up')}>Not ready after all</button>}
         </div>
       )}
-      {gaps.length > 0 && (
-        <div className="row">
-          <span className="hint">{d.stage === 'issued' ? 'Move it to another gap:' : 'Release it in a gap:'}</span>
-          {gaps.slice(0, 6).map(([from, to]) => (
-            <button key={from} type="button" onClick={() => onMove(d, Math.ceil(from))}>{utcSeconds(from)}{to === Infinity ? ' or later' : ` to ${utcSeconds(to)}`}</button>
-          ))}
-        </div>
-      )}
+      <form className="row" onSubmit={settle(at, (t) => onMove(d, t))}>
+        <label>Wheels up at (UTC)<input required inputMode="numeric" value={at} placeholder="HHMM or HHMMSS" onChange={(e) => setAt(e.target.value)} /></label>
+        <button type="submit">{d.stage === 'issued' ? 'Move' : 'Release'}</button>
+      </form>
     </>
   );
 }

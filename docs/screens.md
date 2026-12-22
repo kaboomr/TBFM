@@ -16,7 +16,7 @@ with no time, broken or missed releases, and old data. Every state has a word or
 | Part | What it shows |
 |---|---|
 | Timeline | "Now" is at the bottom. ETA is on the left, scheduled time on the right, joined by a line. Pick all runways, one runway or a meter fix |
-| Line | Thin grey: on time. Blue: slowing down is enough. Yellow dashes: vectors too. Red dots and "HOLD": needs a hold |
+| Line | Thin grey: on time. Blue: small delay. Yellow dashes: medium. Red dots: large |
 | Mark | Empty circle: may change. Half circle: order frozen. Square: frozen. At a meter fix, dashed lines show when each happens |
 | Demand and capacity | Landings expected by ETA, landings scheduled, and the acceptance rate, for each quarter hour. ▲ shows how many more are expected than can land |
 | Landing order | Click a heading to sort. "Show scheduled times to 10 seconds" changes the display only |
@@ -33,9 +33,9 @@ own reason, up to six flights.
 |---|---|
 | Flows | Saved in this browser by center. A flow that is on is listed whichever center you pick. Only ZTL has examples, and they are made up |
 | Next available release | Type a callsign. The time, neighbours and reason appear at once |
-| Stop and go | For one departure airport: when to stop, when to resume, and who could go in each gap. Times marked "try" are suggestions |
+| Stop and go | For one departure airport: when to stop, when to resume, and who is released in each gap |
 | Ladder | Release (wheels-up) times from one airport, with "now" at the bottom. **Everyone on it is flying or released.** Waiting flights are listed above it |
-| Releases | By departure airport: ready time, release, countdown, delay, status and next step |
+| Releases | By departure airport: ready time, release, countdown, delay and status. A flight that is not ready has no times |
 | Map | Centers, the place, matching routes and airports. Under each callsign: miles behind the flight ahead now, if it is following it, and predicted at the place |
 
 ### Using the ladder
@@ -54,7 +54,7 @@ The same goes for a flight released from another airport. If several airports ha
 - Grey flights were released from the same airport but are not in this flow. They only need the runway: one takeoff minimum before and
   after each, which is a break of 2 to 3 minutes for most types. Until both flights have a runway entered, they count as using the same one.
 - Close to the edge of a gap, the time snaps to the edge, which is as close as the miles allow.
-- A time that breaks the spacing is refused, with the reason and the next time that fits.
+- A time that breaks the spacing is refused, with the reason. No other time is offered.
 - Gaps start 1 minute from now. Taxi time does not hide any, but you are told if a flight may not be ready that soon.
 
 Beside each pair are the miles predicted at the flow's place, the miles needed there, and whether the picked flight fits between them, or how much

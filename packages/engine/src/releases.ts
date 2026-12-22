@@ -766,8 +766,8 @@ export function tryMove(state: FlowState, all: FlowFlight[], ctx: FlowContext, i
   const exact = row?.release === wanted;
   if (!row) problems.push('No time can be found that keeps every rule');
   else if (!exact) {
-    const reason = row.earliest > wanted ? `it cannot take off before ${clock(row.earliest)}` : row.why ? `the first reason is ${row.why}` : 'it would break the spacing';
-    problems.push(`${row.callsign} cannot have ${clock(wanted)}: ${reason}. The next time that fits is ${clock(row.release ?? 0)}`);
+    const reason = row.earliest > wanted ? `it cannot take off before ${clock(row.earliest)}` : row.why ? `it would break “${row.why}”` : 'it would break the spacing';
+    problems.push(`${row.callsign} cannot have ${clock(wanted)}: ${reason}`);
   }
   const moved = after.departures.flatMap((d) => {
     const old = before.departures.find((x) => x.id === d.id);

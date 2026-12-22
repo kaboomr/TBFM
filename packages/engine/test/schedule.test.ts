@@ -199,7 +199,7 @@ describe('freezing', () => {
     for (const o of popup.options) Object.assign(o, { meterFix: null, stops: o.stops.slice(-1).map((x) => ({ ...x, eta: at - 5 })) });
     popup.options = popup.options.filter((o) => o.runway === slotOf(start, 'F0').runway);
     const s = schedule(start, [...flights, popup], NONE, ctxAt(at - 85));
-    expect(slotOf(s, 'POP').warnings.join()).toMatch(/Needs a hold/);
+    expect(slotOf(s, 'POP').warnings.join()).toMatch(/Large delay/);
   });
 
   test('a rate cut moves only flights that are not frozen', () => {
@@ -290,7 +290,7 @@ describe('controller changes', () => {
     expect(check(moved, far, closed).schedule).toEqual([]);
     const chosen = schedule(setControl(release(planned, ['FAR']), 'FAR', { runway }), far, NONE, closed);
     expect(slotOf(chosen, 'FAR').stops.at(-1)?.sta).toBeGreaterThanOrEqual(T0 + 7200);
-    expect(slotOf(chosen, 'FAR').warnings.join()).toMatch(/Needs a hold/);
+    expect(slotOf(chosen, 'FAR').warnings.join()).toMatch(/Large delay/);
   });
 
   test('blocked periods are left empty', () => {

@@ -26,8 +26,6 @@ export function ArrivalsPage({ airport: AIRPORT, airports, feed, kept, nav, onCh
   const later = view.withEta.filter((a) => !scheduled.has(a.id));
   const reasons = new Map(schedule.unscheduled.map((u) => [u.id, u.reason]));
   const unscheduled = view.withEta.filter((a) => reasons.has(a.id)).map((a) => ({ ...a, notes: [reasons.get(a.id) ?? '', ...a.notes] }));
-  /** Frozen flights whose times no longer fit: only a controller may move them. */
-  const stuck = [...new Set(result.schedule.flatMap((p) => p.ids))].flatMap((id) => schedule.slots.filter((s) => s.id === id && s.state === 'frozen'));
   const holds = schedule.slots.filter((s) => needsHold(s, now));
   const landing = view.withEta.flatMap((a) => {
     const slot = schedule.slots.find((s) => s.id === a.id)?.stops.at(-1);
@@ -52,7 +50,7 @@ export function ArrivalsPage({ airport: AIRPORT, airports, feed, kept, nav, onCh
       status={[
         { name: 'Schedule', bad: result.schedule.length > 0, value: !running ? 'none yet' : result.schedule.length > 0 ? `${result.schedule.length} NOT VALID` : 'Valid' },
         { name: 'Live spacing', bad: result.live.length > 0, value: !running ? 'none yet' : result.live.length > 0 ? `${result.live.length} too close` : 'OK' },
-        { name: 'Need a hold', bad: holds.length > 0, value: !running ? 'none yet' : String(holds.length) },
+        { name: 'Large delays', bad: holds.length > 0, value: !running ? 'none yet' : String(holds.length) },
         { name: 'Not scheduled', bad: unscheduled.length > 0, value: !running ? 'none yet' : String(unscheduled.length) },
       ]}
     >
@@ -63,14 +61,6 @@ export function ArrivalsPage({ airport: AIRPORT, airports, feed, kept, nav, onCh
                 <b>The schedule breaks these rules:</b>
                 <ul>{result.schedule.slice(0, 8).map((p) => <li key={p.text}>{p.text}</li>)}</ul>
                 {result.schedule.length > 8 && <p>And {result.schedule.length - 8} more.</p>}
-                {stuck.length > 0 && (
-                  <p>
-                    Frozen times never move on their own.{' '}
-                    <button type="button" onClick={() => metering.apply({ kind: 'release', ids: stuck.map((s) => s.id), text: `New times for ${stuck.map((s) => s.callsign).join(', ')}` })}>
-                      Give new times to {stuck.length === 1 ? stuck[0]?.callsign : `these ${stuck.length} flights`}
-                    </button>
-                  </p>
-                )}
               </>
             )}
             {result.live.length > 0 && (
@@ -85,7 +75,7 @@ export function ArrivalsPage({ airport: AIRPORT, airports, feed, kept, nav, onCh
 
         {running && (holds.length > 0 || unscheduled.length > 0) && (
           <div className="banner bad">
-            {holds.length > 0 && <p><b>Needs a hold, delay to lose:</b> {holds.map((s) => `${s.callsign} ${delay(delayOf(s))}`).join(', ')}.</p>}
+            {holds.length > 0 && <p><b>Large delay:</b> {holds.map((s) => `${s.callsign} ${delay(delayOf(s))}`).join(', ')}.</p>}
             {unscheduled.length > 0 && <p><b>Not scheduled, so not spaced:</b> {unscheduled.map((a) => `${a.callsign} (${reasons.get(a.id)})`).join(', ')}.</p>}
           </div>
         )}
@@ -113,7 +103,7 @@ export function ArrivalsPage({ airport: AIRPORT, airports, feed, kept, nav, onCh
               <FlightTable caption="Nearby with no usable flight plan" flights={rows(view.unknownNearby)} {...details} empty="" hide={['eta', 'togo', 'simple', 'flying']} initialSort="dist" />
             )}
             {unscheduled.length > 0 && (
-              <FlightTable caption="Not scheduled: find these a place by hand" flights={rows(unscheduled)} {...details} empty="" hide={['flying']} initialSort="eta" />
+              <FlightTable caption="Not scheduled" flights={rows(unscheduled)} {...details} empty="" hide={['flying']} initialSort="eta" />
             )}
             {running && <MeterTable airport={AIRPORT} metering={metering} arrivals={arrivals} now={now} openId={openId} onOpen={setOpenId} />}
             {(!running || later.length > 0) && (

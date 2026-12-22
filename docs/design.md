@@ -307,7 +307,7 @@ Buffers are added to the minimum and shown separately, with the delay they cost.
 | Meter fix 24 min away (19 + 5) | Sequence frozen (*Paper*: 5 is added to 19) |
 | Meter fix 19 min away | STA and runway frozen (*Paper*) |
 | Release issued | Frozen at once |
-| Frozen time no longer works | Warning with a suggested new time. Only a controller can accept it |
+| Frozen time no longer works | Warning only. The controller decides what to do |
 | Rate, runway or spacing change | Unfrozen flights move. The app lists frozen flights that no longer fit; a controller chooses which to move |
 | Manual change breaks spacing | Names the pair and shortfall; needs confirmation; stays marked; logged |
 | Late arrival or pop-up | Fits around frozen flights |
@@ -497,7 +497,7 @@ Chosen while building milestone 4, without asking. Say if you want any changed:
 | Change of direction: no landings for 5 minutes, and the lower of the two rates until it is over | Flights must not meet head-on. Real practice varies |
 | A flight changes runway only to land 30 s sooner, or 5 minutes sooner once its order is frozen | Stops needless changes, but a closed runway is left |
 | A frozen flight with a new route keeps its landing time if it can | Others are planned around it |
-| A pop-up that needs more delay than half its time left is marked "needs a hold" | It cannot lose that much by slowing |
+| A pop-up that needs more delay than half its time left is marked "large delay" | It cannot lose that much by slowing |
 | The schedule is saved in the browser, and used again if under 5 minutes old | A reload must not move frozen times |
 | A change by hand that breaks a rule shows what it breaks first | The controller decides |
 
@@ -540,10 +540,11 @@ Chosen while building milestone 6, without asking. Say if you want any changed:
 |---|---|
 | Colour on the timeline follows how a delay can be lost, not only its size | 4 minutes is easy far out and a hold close in |
 | Miles can be raised above the airport file but not lowered | Our starting values are published minimums |
-| New spacing or freeze settings never move a frozen flight | They are listed as broken, with a button for new times |
+| New spacing or freeze settings never move a frozen flight | They are listed as broken |
 | Times shown to the second. 10 seconds is an option | The rounding in the FAA overview is from 2015, and we inferred it. Checks always use exact times |
-| Releasing or moving a flight on the ladder happens at once if the time fits, with an Undo for 30 s. Only a time that does not fit asks | Asked for by the user. The message still says to give the pilot the new time |
+| Releasing or moving a flight on the ladder happens at once if the time fits, with an Undo for 30 s. A time that does not fit is refused | Asked for by the user |
 | The ladder runs on wheels-up time from one airport, not time over the place | Corrected by the user: a call for release is about when the wheels leave the ground |
+| **The app says what is wrong and stops there.** No other time, speed, vector or hold is offered, and no button applies a fix. Green gaps, stop and go and the next available release stay, because the controller asks for them | Decided by the user on 23 December 2026: fixing it is the controller's job |
 | Releases in other flows are shown in grey, because they block the runway | The breaks they leave looked like mistakes |
 | A flow named after its destination is renamed when that changes | "KDFW over BLH" stayed on a flow to KSFO |
 | Departure runways: the controller, then ATIS, then takeoffs seen, then wind | From most to least certain. The menu says which one is used |

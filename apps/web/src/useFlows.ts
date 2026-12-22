@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import {
-  airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, fitsFor, flowFlights, issue, lineUp, planReleases, renamed, ruleProblems, runwaysInUse, setRelease, stopAndGo, trackReleases, tryMove,
+  cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, fitsFor, flowFlights, issue, lineUp, planReleases, renamed, ruleProblems, runwaysInUse, setRelease, stopAndGo, trackReleases, tryMove,
   type AirportConfig, type DepartureRow, type Fit, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type InUse, type Issued, type MoveTrial, type ReleaseControl, type Route, type StopAndGo, type TrackerState, type Unclear, type Wake, type Window,
 } from '@tbfm/engine';
 import defaults from '../../../config/flows/defaults.json';
@@ -145,8 +145,6 @@ export interface Flows extends Saved {
   cancel: (row: DepartureRow) => void;
   /** Undo a move: the release exactly as it was, with any landing time it held. */
   putBack: (id: string, was: Given) => void;
-  /** Find a time over the place for an airborne flight. False if there is none. */
-  giveAirborne: (row: { id: string; callsign: string }, rule: string) => boolean;
   /** Issued releases to one airport that also hold a landing time. */
   reserved: Record<string, Reserved[]>;
 }
@@ -257,19 +255,12 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
     },
     control: (row, change, text) => dispatch({ type: 'flow', flow: setRelease(flow, row.id, change), text: `${row.callsign} ${text}` }),
     give: (row, at) => {
-      const held = at === row.offer ? row.offerLanding : row.landing;
-      const landing = held ? { landing: { id: row.id, release: at, ...held } } : {};
+      const landing = row.landing ? { landing: { id: row.id, release: at, ...row.landing } } : {};
       dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, EXACT, now), text: `${row.callsign} released at ${utcSeconds(at)}`, ...landing });
     },
     cancel: (row) => dispatch({ type: 'flow', flow: cancelRelease(flow, row.id), text: `${row.callsign} release cancelled` }),
     putBack: (id, { issued, landing }) => dispatch({
       type: 'flow', flow: { ...flow, issued: { ...flow.issued, [id]: issued } }, text: `${issued.callsign} put back to its release at ${utcSeconds(issued.at)}`, ...(landing && { landing: { id, ...landing } }),
     }),
-    giveAirborne: (row, rule) => {
-      const at = traffic && airborneTime(flow, traffic.flights, context, row.id, rule);
-      if (!at) return false;
-      dispatch({ type: 'flow', flow: setRelease(flow, row.id, { sta: { rule, at } }), text: `${row.callsign} given ${utcSeconds(at)} over the place` });
-      return true;
-    },
   };
 }

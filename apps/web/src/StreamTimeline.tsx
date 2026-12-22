@@ -200,7 +200,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
               aria-label={`${f.callsign} from ${d.departure}, ${d.holds === 'broken' ? 'released, NO LONGER HOLDS' : 'released'}, wheels up ${utcSeconds(d.release ?? 0)}, crosses ${utcSeconds(f.at)}. Arrow keys choose a new time, Enter gives it`}
             >
               <svg className="mark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" /></svg>{' '}
-              <b>{f.callsign}</b> <small>{d.departure} {utcSeconds(d.release ?? 0)}</small>{d.holds === 'broken' && <em> BROKEN</em>}
+              <b>{f.callsign}</b> <small>{airport === ALL ? `${d.departure} ` : ''}{utcSeconds(d.release ?? 0)}</small>{d.holds === 'broken' && <em> BROKEN</em>}
             </button>
           );
         })}
@@ -225,8 +225,8 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
       </p>
       {also.length > 0 && (
         <p className="hint">
-          Flights not in this flow only need the runway: one takeoff minimum before and after each. If they use another runway, enter
-          the runway of both flights under their callsigns in the releases list, and the breaks go away. If one is not needed any more, cancel its release there.
+          Flights not in this flow only need the runway: one takeoff minimum before and after each.
+          Flights with different runways entered are not spaced on takeoff.
         </p>
       )}
       <p className="hint">

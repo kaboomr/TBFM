@@ -22,7 +22,7 @@ interface Props {
   fixed: boolean;
 }
 
-/** When to stop and resume departures from one airport for one flow, and who goes in each gap. All times are wheels-up. */
+/** When to stop and resume departures from one airport for one flow, and who is released in each gap. All times are wheels-up. */
 export function StopGo(props: Props) {
   const { rule, airport, airports, onAirport, fixed } = props;
   return (
@@ -48,18 +48,17 @@ function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
   const next = stopped ? null : stops[0];
   const place = placeText(rule.place);
   const names = (s: (typeof stops)[number]): string => s.because.map((b) => `${b.callsign} at ${place} ${utcSeconds(b.at)}`).join(', ');
-  const between = (from: number, to: number): DepartureRow[] => plan.line.filter((d) => (d.release ?? 0) >= from && (d.release ?? 0) <= to);
+  const between = (from: number, to: number): DepartureRow[] => plan.line.filter((d) => d.stage === 'issued' && (d.release ?? 0) >= from && (d.release ?? 0) <= to);
   /** Go, stop, go, and so on, from now on. */
   const periods = [
     ...(stopped ? [] : [{ go: true, from: now, to: stops[0]?.from ?? Infinity, why: '' }]),
     ...stops.flatMap((s, i) => [{ go: false, from: s.from, to: s.to, why: names(s) }, { go: true, from: s.to, to: stops[i + 1]?.from ?? Infinity, why: '' }]),
   ];
-  const last = plan.line.at(-1)?.release ?? now;
   const end = Math.max(now + LEAST_SEC, (stops.at(-1)?.to ?? now) + 600);
   const x = (t: number): string => `${(100 * (Math.min(end, Math.max(now, t)) - now)) / (end - now)}%`;
   const chip = (d: DepartureRow) => (
     <button key={d.id} type="button" className="chip" aria-pressed={chosen === d.id} onClick={() => onChoose(d.id)}>
-      <b>{d.callsign}</b> {d.stage === 'issued' ? '' : 'try '}{utcSeconds(d.release ?? 0)}{d.stage === 'issued' ? ' released' : ''}
+      <b>{d.callsign}</b> {utcSeconds(d.release ?? 0)}
     </button>
   );
   return (
@@ -67,7 +66,7 @@ function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
       <p className="answer" role="status">
         {stopped ? <><strong className="stopText">STOP</strong> Resume at <strong>{utcSeconds(stopped.to)}</strong>, in {delay(stopped.to - now)}.</>
           : next ? <><strong className="goText">GO</strong> Stop after <strong>{utcSeconds(next.from)}</strong>, in {delay(next.from - now)}. Resume at <strong>{utcSeconds(next.to)}</strong>.</>
-            : <><strong className="goText">GO</strong> No stop needed.</>}
+            : <><strong className="goText">GO</strong> No stop.</>}
         {plan.everySec !== null && <> While going, one about every <strong>{delay(plan.everySec)}</strong>.</>}
       </p>
       <div className="bar" aria-hidden="true">
@@ -84,9 +83,9 @@ function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
                   <th scope="row" className={p.go ? 'goText' : 'stopText'}>{p.go ? 'GO' : 'STOP'}</th>
                   <td className="when">{p.from === now ? 'now' : utcSeconds(p.from)} {p.to === Infinity ? 'on' : `to ${utcSeconds(p.to)}`}</td>
                   <td>
-                    {!p.go && <span>For {p.why}. {list.length > 0 && 'These still fit: '}</span>}
-                    {p.go && list.length === 0 && <span className="hint">{last > p.to ? 'Nobody placed here.' : 'Nobody left to go.'}</span>}
-                    {p.go && list.length > 0 && <span className="howMany">{list.length} {list.length === 1 ? 'departure' : 'departures'}{p.to === Infinity && list.length > 1 ? `, last at ${utcSeconds(last)}` : ''}</span>}
+                    {!p.go && <span>For {p.why}. {list.length > 0 && 'Released: '}</span>}
+                    {p.go && list.length === 0 && <span className="hint">Nobody released.</span>}
+                    {p.go && list.length > 0 && <span className="howMany">{list.length} released</span>}
                     {list.length > 0 && <span className="chips">{(all ? list : list.slice(0, FIRST)).map(chip)}{list.length > FIRST && <button type="button" className="open" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `and ${list.length - FIRST} more`}</button>}</span>}
                   </td>
                 </tr>
@@ -95,8 +94,7 @@ function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
         </tbody>
       </table>
       <p className="hint">
-        Wheels-up times. {plan.line.some((d) => d.stage === 'notReady') && 'Times not marked “released” are only suggestions, as if everyone waiting were ready after taxi. '}
-        Stops suit every type waiting.
+        Wheels-up times. Stops suit every type waiting.
       </p>
     </>
   );
