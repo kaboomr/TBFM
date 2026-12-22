@@ -10,7 +10,8 @@ It must run for days, mostly across US evenings and events.
 1. Open [Actions variables](https://github.com/kaboomr/TBFM/settings/variables/actions).
 2. Click **New repository variable**. Name: `RECORDER`. Value: `on`. Click **Add variable**.
 
-It starts by itself within about three hours and then keeps going. To start now as
+It should start by itself within about three hours and then keep going. On the first day
+GitHub had not started any scheduled run after two and a half hours, so check that it has. To start now as
 well: **Actions > Record traffic > Run workflow > Run workflow**.
 
 **Check it:** [Record traffic runs](https://github.com/kaboomr/TBFM/actions/workflows/record.yml).

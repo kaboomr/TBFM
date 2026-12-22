@@ -82,3 +82,4 @@ timed 200 ft up. This tests the tool. It says nothing about real accuracy.
 | Date | Set | Flights | Result |
 |---|---|---|---|
 | 22 Dec 2026 | both | 15 in 0.1 h | Not enough data |
+| 22 Dec 2026, 13:40 UTC | tuning | 1 KATL landing in 0.7 h | Not enough data |
