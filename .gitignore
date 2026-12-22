@@ -1,0 +1,12 @@
+# Source documents and recordings: not ours to redistribute (see PROMPT.md)
+docs/*.pdf
+docs/sources/
+*.pdf
+data/
+
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env*
+.DS_Store
