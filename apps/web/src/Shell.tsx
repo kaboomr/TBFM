@@ -50,9 +50,8 @@ export function Shell({ title, subtitle, status, feed, nav, now, effective, tabs
       </header>
       <main>
         <p className="banner">
-          <b>Preview. Single controller only:</b> nothing here is shared, so another controller sees different times. ETAs
-          follow the filed route with forecast winds. Their error has not been measured yet, so do not rely on these
-          times for metering.
+          <b>For VATSIM simulation only. All times are provisional: ETA accuracy has not been measured,</b> so do not rely
+          on them. This is a preview for one controller. Nothing is shared, so another controller sees different times.
         </p>
         <div role="alert">
           {error && (

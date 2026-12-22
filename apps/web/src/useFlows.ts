@@ -18,6 +18,9 @@ export interface Preset extends FlowRule {
   owner: string;
 }
 
+/** Flows that came with the app. We made them up, and every screen says so, even after they are edited. */
+export const isExample = (r: FlowRule): boolean => r.id.startsWith('example');
+
 export const WINDOWS = defaults.windows.options;
 const KEY = 'tbfm-flows';
 /** Releases saved longer ago than this are thrown away. Rules and settings are kept. Ours, as for arrivals. */
