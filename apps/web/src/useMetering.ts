@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import {
-  buildNetwork, check, emptySchedule, landingDelayOf, matchDeparture, matchFlight, release, schedule, setControl, smooth, swap,
-  type ActiveLanding, type AirportConfig, type Arriving, type ArrivalsView, type CheckResult, type Control, type FlightPlan, type Schedule, type ScheduleContext, type Settings, type Smoothing, type TrackerState, type Wake,
+  buildNetwork, check, emptySchedule, landingDelayOf, matchDeparture, matchFlight, release, schedule, setControl, smooth, swap, tuned,
+  type ActiveLanding, type AirportConfig, type Arriving, type ArrivalsView, type CheckResult, type Control, type FlightPlan, type NavData, type Schedule, type ScheduleContext, type Settings, type Smoothing, type TrackerState, type Tuning, type Wake,
 } from '@tbfm/engine';
 import wake from '../../../config/wake.json';
 import { utc, utcSeconds } from './format.ts';
@@ -37,6 +37,8 @@ interface State {
   schedule: Schedule;
   smoothing: Smoothing;
   settings: Settings;
+  /** Spacing and freeze values the controller has changed. */
+  tuning: Tuning;
   /** The last flights used, so a change can be applied between updates. */
   flights: Arriving[];
   log: LogEntry[];
@@ -46,7 +48,7 @@ interface State {
 
 type Action =
   | { type: 'update'; flights: Arriving[]; departures: { of: Reserved; flight: Arriving }[]; landed: Set<string>; lost: Set<string>; now: number }
-  | { type: 'settings'; settings: Settings; text: string }
+  | { type: 'settings'; settings?: Settings; tuning?: Tuning; text: string }
   | { type: 'change'; change: Change };
 
 const key = (airport: AirportConfig): string => `tbfm-${airport.icao}`;
@@ -59,12 +61,12 @@ export const defaultLanding = (airport: AirportConfig, id = airport.landings[0]?
 /** Callsigns and times only. The feed's names and CIDs never get this far. */
 function start(airport: AirportConfig): State {
   const settings: Settings = { landings: [defaultLanding(airport)], blocked: [], extraSec: airport.spacing.extraSec.value };
-  const fresh: State = { schedule: emptySchedule(0), smoothing: {}, settings, flights: [], log: [], reserved: {} };
+  const fresh: State = { schedule: emptySchedule(0), smoothing: {}, settings, tuning: {}, flights: [], log: [], reserved: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(key(airport)) ?? 'null') as (Omit<State, 'flights'> & { version: number }) | null;
     if (saved?.version !== 3 || !saved.settings.landings.every((l) => airport.landings.some((c) => c.id === l.id))) return fresh;
     const recent = Date.now() / 1000 - saved.schedule.at < KEEP_SEC;
-    return { ...fresh, settings: saved.settings, ...(recent && { schedule: saved.schedule, smoothing: saved.smoothing, log: saved.log, reserved: saved.reserved }) };
+    return { ...fresh, settings: saved.settings, tuning: saved.tuning ?? {}, ...(recent && { schedule: saved.schedule, smoothing: saved.smoothing, log: saved.log, reserved: saved.reserved }) };
   } catch {
     return fresh;
   }
@@ -90,6 +92,7 @@ export interface Metering extends State {
   preview: (change: Change) => string[];
   apply: (change: Change) => void;
   setSettings: (settings: Settings, text: string) => void;
+  setTuning: (tuning: Tuning, text: string) => void;
   /** Mean landing delay caused by the extra spacing, or null if there is none. */
   extraCostSec: number | null;
 }
@@ -100,9 +103,22 @@ export interface Kept {
   metering: Metering;
 }
 
-export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Etas, airport: AirportConfig, reserved: Reserved[]): Metering {
-  const network = useMemo(() => (etas.nav ? buildNetwork(airport, etas.nav) : { points: {}, byName: {} }), [airport, etas.nav]);
-  const contextOf = (settings: Settings, now: number): ScheduleContext => ({ airport, network, wake: wake as unknown as Wake, settings, now });
+type Setup = Pick<ScheduleContext, 'airport' | 'network'>;
+const setups = new WeakMap<NavData, Map<string, Setup>>();
+/** The airport with the controller's own spacing, and its network. Kept, because every update needs it. */
+function setupOf(plain: AirportConfig, nav: NavData | null, tuning: Tuning): Setup {
+  const airport = tuned(plain, tuning);
+  if (!nav) return { airport, network: { points: {}, byName: {} } };
+  const known = setups.get(nav) ?? new Map<string, Setup>();
+  setups.set(nav, known);
+  const id = plain.icao + JSON.stringify(tuning);
+  const setup = known.get(id) ?? { airport, network: buildNetwork(airport, nav) };
+  known.set(id, setup);
+  return setup;
+}
+
+export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Etas, plain: AirportConfig, reserved: Reserved[]): Metering {
+  const contextOf = (settings: Settings, tuning: Tuning, now: number): ScheduleContext => ({ ...setupOf(plain, etas.nav, tuning), wake: wake as unknown as Wake, settings, now });
 
   const reduce = (state: State, action: Action): State => {
     switch (action.type) {
@@ -110,7 +126,7 @@ export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Eta
         const calm = smooth(state.smoothing, action.flights);
         // Once a change of direction is complete, the new landing is simply the landing.
         const [, next] = state.settings.landings;
-        const over = next?.from && action.now > next.from + airport.flowChangeGapMin.value * 60;
+        const over = next?.from && action.now > next.from + plain.flowChangeGapMin.value * 60;
         const settings = over ? { ...state.settings, landings: [{ ...next, from: null }] } : state.settings;
         // A release that was cancelled, changed or missed gives its landing time back.
         const holding = new Map(action.departures.map((d) => [d.of.id, d.of]));
@@ -122,20 +138,22 @@ export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Eta
         }
         const flights = [...calm.flights, ...action.departures.map((d) => d.flight)];
         const reserved = Object.fromEntries(action.departures.map((d) => [d.of.id, d.of.release]));
-        return { ...state, settings, reserved, smoothing: calm.state, flights, schedule: schedule(before, flights, action, contextOf(settings, action.now)) };
+        return { ...state, settings, reserved, smoothing: calm.state, flights, schedule: schedule(before, flights, action, contextOf(settings, state.tuning, action.now)) };
       }
       case 'settings': {
         const { schedule: s, flights, log } = state;
-        return { ...state, settings: action.settings, log: [{ at: s.at, text: action.text }, ...log], schedule: s.at ? schedule(s, flights, NONE, contextOf(action.settings, s.at)) : s };
+        const { settings = state.settings, tuning = state.tuning } = action;
+        return { ...state, settings, tuning, log: [{ at: s.at, text: action.text }, ...log], schedule: s.at ? schedule(s, flights, NONE, contextOf(settings, tuning, s.at)) : s };
       }
       case 'change': {
-        const { schedule: s, flights, settings, log } = state;
-        return { ...state, log: [{ at: s.at, text: action.change.text }, ...log], schedule: schedule(applied(s, action.change), flights, NONE, contextOf(settings, s.at)) };
+        const { schedule: s, flights, settings, tuning, log } = state;
+        return { ...state, log: [{ at: s.at, text: action.change.text }, ...log], schedule: schedule(applied(s, action.change), flights, NONE, contextOf(settings, tuning, s.at)) };
       }
     }
   };
-  const [state, dispatch] = useReducer(reduce, airport, start);
-  const { settings } = state;
+  const [state, dispatch] = useReducer(reduce, plain, start);
+  const { settings, tuning } = state;
+  const { airport, network } = setupOf(plain, etas.nav, tuning);
 
   const landingIds = settings.landings.map((l) => l.id).join(' ');
   const { nav, winds, byId } = etas;
@@ -177,18 +195,18 @@ export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Eta
     if (!state.schedule.at) return;
     const { schedule: s, smoothing, log, reserved } = state;
     try {
-      localStorage.setItem(key(airport), JSON.stringify({ version: 3, schedule: s, smoothing, reserved, settings: state.settings, log: log.slice(0, 50) }));
+      localStorage.setItem(key(airport), JSON.stringify({ version: 3, schedule: s, smoothing, reserved, settings: state.settings, tuning: state.tuning, log: log.slice(0, 50) }));
     } catch {
       // Full or blocked storage only means a reload starts again.
     }
   }, [state, airport]);
 
-  const context = contextOf(settings, state.schedule.at);
-  const result = useMemo(() => check(state.schedule, state.flights, contextOf(settings, state.schedule.at)), [state.schedule, state.flights, settings, network]); // eslint-disable-line react-hooks/exhaustive-deps
+  const context = contextOf(settings, tuning, state.schedule.at);
+  const result = useMemo(() => check(state.schedule, state.flights, contextOf(settings, tuning, state.schedule.at)), [state.schedule, state.flights, settings, network]); // eslint-disable-line react-hooks/exhaustive-deps
   const extraCostSec = useMemo(() => {
     if (settings.extraSec === 0 || state.flights.length === 0) return null;
     const mean = (extraSec: number): number => {
-      const { slots } = schedule(emptySchedule(state.schedule.at), state.flights, NONE, contextOf({ ...settings, extraSec }, state.schedule.at));
+      const { slots } = schedule(emptySchedule(state.schedule.at), state.flights, NONE, contextOf({ ...settings, extraSec }, tuning, state.schedule.at));
       return slots.reduce((sum, s) => sum + landingDelayOf(s), 0) / Math.max(1, slots.length);
     };
     return Math.max(0, mean(settings.extraSec) - mean(0));
@@ -213,6 +231,7 @@ export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Eta
     },
     apply: (change) => dispatch({ type: 'change', change }),
     setSettings: (next, text) => dispatch({ type: 'settings', settings: next, text }),
+    setTuning: (next, text) => dispatch({ type: 'settings', tuning: next, text }),
   }), [state, result, extraCostSec, network]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 

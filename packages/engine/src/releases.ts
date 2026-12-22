@@ -21,7 +21,7 @@ export const RELEASE = {
   /** A takeoff this long ago no longer matters to the next one. */
   takeoffSec: 300,
   /** Choices listed for a flight. */
-  openings: 4,
+  openings: 12,
   /** Longest delay tried when giving an airborne flight a time. */
   mostAirborneSec: 1200,
 };
@@ -114,6 +114,10 @@ export interface Neighbour {
   callsign: string;
   sec: number;
   nm: number;
+  /** Miles these two need, wake included. */
+  needNm: number;
+  /** Miles between them now, along the route to the place. Null unless both are flying and still before it. */
+  nowNm: number | null;
   /** Seconds to spare where the two are closest to the limit. Negative means too close. */
   spareSec: number;
   /** Where that is: 0 at the place, positive before it, negative past it. */
@@ -139,8 +143,12 @@ export interface DepartureRow {
   departure: string;
   arrival: string;
   stage: Stage;
+  /** When it left the gate or said it was ready. Null if neither. */
+  readyAt: Sec | null;
   /** Earliest wheels-up. */
   earliest: Sec;
+  /** Wait for the release after it could have taken off. Null without a release. */
+  delaySec: number | null;
   /** Wheels-up time. For `notReady` it is the next one available and is not held. Null if there is none. */
   release: Sec | null;
   window: Window;
@@ -387,7 +395,7 @@ class Planner {
 const shifted = (f: Arriving, sec: number): Arriving =>
   sec === 0 ? f : { ...f, options: f.options.map((o) => ({ ...o, stops: o.stops.map((s) => ({ ...s, eta: s.eta + sec })) })) };
 
-interface Outcome extends Omit<DepartureRow, 'crossings' | 'openings' | 'cautions'> {
+interface Outcome extends Omit<DepartureRow, 'crossings' | 'openings' | 'cautions' | 'readyAt' | 'delaySec'> {
   placed: Placed | null;
   openings: Range[];
 }
@@ -410,9 +418,11 @@ function neighbours(planner: Planner, me: Placed, rule: FlowRule, match: FlowMat
   const describe = (other: NonNullable<typeof ahead>, leads: boolean): Neighbour => {
     const [lead, trail, leadNm, trailNm, leadAt] = leads ? [other.p, me, other.m.nm, match.nm, other.at] : [me, other.p, match.nm, other.m.nm, mine];
     const short = planner.short(rule, lead, trail, leadNm, trailNm);
+    const leadToGo = leadNm - distanceAt(lead.motion, planner.ctx.now);
     return {
       id: other.p.flight.id, callsign: nameOf(other.p.flight) ?? '', sec: Math.round(Math.abs(mine - other.at)),
-      nm: trailNm - distanceAt(trail.motion, leadAt), spareSec: Math.floor(-short.sec), spareNm: trailNm - short.nm,
+      nm: trailNm - distanceAt(trail.motion, leadAt), needNm: planner.miles(rule, lead.flight, trail.flight),
+      nowNm: lead.flight.airborne && trail.flight.airborne && leadToGo > 0 ? trailNm - distanceAt(trail.motion, planner.ctx.now) - leadToGo : null, spareSec: Math.floor(-short.sec), spareNm: trailNm - short.nm,
     };
   };
   return { ahead: ahead && describe(ahead, true), behind: behind && describe(behind, false) };
@@ -575,8 +585,13 @@ export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowConte
 
   for (const p of planner.placed) if (!p.flight.airborne && state.issued[p.flight.id]) rows.push(recheck(planner, p));
 
+  const waitOf = (row: Omit<Outcome, 'placed'>): Pick<DepartureRow, 'readyAt' | 'delaySec'> => {
+    const f = ground.find((x) => x.id === row.id);
+    const could = f ? Math.max(earliestOf(state, f, ctx), row.stage === 'issued' ? 0 : now + RELEASE.leadSec) : now;
+    return { readyAt: state.controls[row.id]?.readyAt ?? state.movedAt[row.id] ?? null, delaySec: row.release === null ? null : Math.max(0, row.release - could) };
+  };
   const departures = rows
-    .map(({ placed, ...row }): DepartureRow => ({ ...row, crossings: placed ? crossingsOf(planner, placed, (row.release ?? row.earliest) - row.earliest) : [], cautions: placed ? cautionsOf(planner, placed, all, (f) => readiness(f).from) : [] }))
+    .map(({ placed, ...row }): DepartureRow => ({ ...row, ...waitOf(row), crossings: placed ? crossingsOf(planner, placed, (row.release ?? row.earliest) - row.earliest) : [], cautions: placed ? cautionsOf(planner, placed, all, (f) => readiness(f).from) : [] }))
     .sort((a, b) => (a.release ?? Infinity) - (b.release ?? Infinity) || byText(a.id, b.id));
   const airborne = planner.placed
     .filter((p) => p.flight.airborne)
@@ -698,4 +713,43 @@ export const cancelRelease = (state: FlowState, id: string): FlowState => ({ ...
 export function setRelease(state: FlowState, id: string, change: { [K in keyof ReleaseControl]?: ReleaseControl[K] | undefined }): FlowState {
   const control = Object.fromEntries(Object.entries({ ...state.controls[id], ...change }).filter(([, v]) => v !== undefined)) as ReleaseControl;
   return { ...state, controls: { ...state.controls, [id]: control } };
+}
+
+export interface MoveTrial {
+  /** The flight as it would be, or null if no time can be found. */
+  row: DepartureRow | null;
+  /** Whether it can have exactly the time asked for. */
+  exact: boolean;
+  /** Why it cannot, in plain words. */
+  problems: string[];
+  /** Flights without a release that would get another time. Issued ones never move. */
+  moved: { callsign: string; from: Sec; to: Sec }[];
+  /** Hold the new slot. An issued flight must be given its new release instead. */
+  state: FlowState;
+}
+
+/**
+ * What happens if a controller moves a departure to another wheels-up time, such as by dragging
+ * it to another gap. Nothing is changed. The answer never breaks the spacing: if the time does
+ * not fit, it is the next one that does. Ours.
+ */
+export function tryMove(state: FlowState, all: FlowFlight[], ctx: FlowContext, id: string, wanted: Sec): MoveTrial {
+  const before = planReleases(state, all, ctx);
+  const held = setRelease(cancelRelease(state, id), id, { notBefore: wanted, first: true });
+  const after = planReleases(held, all, ctx);
+  const found = after.departures.find((d) => d.id === id);
+  const row = found && found.release !== null ? found : null;
+  const problems: string[] = [];
+  const exact = row?.release === wanted;
+  if (!row) problems.push('No time can be found that keeps every rule');
+  else if (!exact) {
+    const reason = row.earliest > wanted ? `it cannot take off before ${clock(row.earliest)}` : row.why ? `the first reason is ${row.why}` : 'it would break the spacing';
+    problems.push(`${row.callsign} cannot have ${clock(wanted)}: ${reason}. The next time that fits is ${clock(row.release ?? 0)}`);
+  }
+  const moved = after.departures.flatMap((d) => {
+    const old = before.departures.find((x) => x.id === d.id);
+    return d.id !== id && d.stage !== 'issued' && d.stage !== 'notReady' && old?.release != null && d.release !== null && Math.abs(d.release - old.release) >= 1
+      ? [{ callsign: d.callsign, from: old.release, to: d.release }] : [];
+  });
+  return { row, exact, problems, moved, state: held };
 }

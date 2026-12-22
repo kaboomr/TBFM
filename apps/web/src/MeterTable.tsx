@@ -1,6 +1,6 @@
-import { Fragment, useState } from 'react';
-import { delayOf, landingDelayOf, type AirportConfig, type Arrival, type Slot } from '@tbfm/engine';
-import { delay, nextTime, utcSeconds } from './format.ts';
+import { Fragment, useState, type ReactNode } from 'react';
+import { delayOf, landingDelayOf, whyChain, type AirportConfig, type Arrival, type Slot, type SlotStop } from '@tbfm/engine';
+import { coarse, delay, nextTime, utcSeconds } from './format.ts';
 import type { Change, Metering } from './useMetering.ts';
 
 /** Delay needed before a join that comes before the meter fix. Smaller ones are left out of the notes. Ours. */
@@ -20,66 +20,104 @@ interface Props {
   metering: Metering;
   arrivals: Map<string, Arrival>;
   now: number;
+  openId: string | null;
+  onOpen: (id: string | null) => void;
 }
 
-/** Every scheduled flight in landing order. */
-export function MeterTable({ airport, metering, arrivals, now }: Props) {
-  const [openId, setOpenId] = useState<string | null>(null);
+interface Line {
+  s: Slot;
+  order: number;
+  type: string;
+  fix: SlotStop | undefined;
+  doubts: string[];
+}
+
+interface Column {
+  key: string;
+  label: string;
+  numeric?: boolean;
+  sort: (l: Line) => string | number;
+  cell: (l: Line, to10: boolean) => ReactNode;
+}
+
+const landingOf = (s: Slot): number => s.stops.at(-1)?.sta ?? 0;
+const statusOf = (s: Slot): string => (s.lostAt !== null ? 'Disconnected' : s.manual ? 'Set by you' : STATES[s.state]);
+const COLUMNS: Column[] = [
+  { key: 'order', label: '#', numeric: true, sort: (l) => l.order, cell: (l) => l.order },
+  { key: 'callsign', label: 'Callsign', sort: (l) => l.s.callsign, cell: (l) => <b>{l.s.callsign}</b> },
+  { key: 'type', label: 'Type', sort: (l) => l.type, cell: (l) => l.type || '–' },
+  { key: 'fix', label: 'Meter fix', sort: (l) => l.s.meterFix ?? '~', cell: (l) => <>{l.s.meterFix ?? '–'}{l.s.star && <><br /><small>{l.s.star}</small></>}</> },
+  { key: 'runway', label: 'Runway', sort: (l) => l.s.runway, cell: (l) => l.s.runway },
+  { key: 'eta', label: 'ETA at fix', numeric: true, sort: (l) => l.fix?.eta ?? Infinity, cell: (l) => (l.fix ? utcSeconds(l.fix.eta) : '–') },
+  { key: 'sta', label: 'STA at fix', numeric: true, sort: (l) => l.fix?.sta ?? Infinity, cell: (l, r) => (l.fix ? <b>{utcSeconds(coarse(l.fix.sta, r))}</b> : '–') },
+  { key: 'delay', label: 'Delay to absorb', numeric: true, sort: (l) => delayOf(l.s), cell: (l, r) => delay(coarse(delayOf(l.s), r)) },
+  { key: 'lands', label: 'STA at runway', numeric: true, sort: (l) => landingOf(l.s), cell: (l, r) => <b>{utcSeconds(coarse(landingOf(l.s), r))}</b> },
+  { key: 'total', label: 'Total delay', numeric: true, sort: (l) => landingDelayOf(l.s), cell: (l, r) => delay(coarse(landingDelayOf(l.s), r)) },
+  { key: 'confidence', label: 'Confidence', sort: (l) => -l.doubts.length, cell: (l) => (l.doubts.length > 0 ? 'Low' : 'Normal') },
+  { key: 'status', label: 'Status', sort: (l) => statusOf(l.s), cell: (l) => statusOf(l.s) },
+];
+
+/** Every scheduled flight, in landing order unless sorted another way. */
+export function MeterTable({ airport, metering, arrivals, now, openId, onOpen }: Props) {
+  const [sort, setSort] = useState({ key: 'order', down: false });
+  const [to10, setTo10] = useState(false);
   const { slots } = metering.schedule;
   const broken = new Set([...metering.check.schedule, ...metering.check.live].flatMap((p) => p.ids));
+  const by = COLUMNS.find((c) => c.key === sort.key);
+  const lines = slots.map((s, i): Line => ({
+    s, order: i + 1, type: arrivals.get(s.id)?.aircraftType ?? '', fix: s.stops.find((x) => x.point === s.meterFix), doubts: metering.flights.find((f) => f.id === s.id)?.notes ?? [],
+  }));
+  if (by) {
+    lines.sort((a, b) => {
+      const [x, y] = [by.sort(a), by.sort(b)];
+      const order = x < y ? -1 : x > y ? 1 : 0;
+      return sort.down ? -order : order;
+    });
+  }
   return (
     <section>
-      <h2>Landing order <span className="count">{slots.length}</span></h2>
+      <div className="row head">
+        <h2>Landing order <span className="count">{slots.length}</span></h2>
+        <label className="check"><input type="checkbox" checked={to10} onChange={() => setTo10(!to10)} /><span>Show scheduled times to 10 seconds</span></label>
+      </div>
       {slots.length === 0 ? (
         <p className="empty">No flights to schedule in the next 3 hours.</p>
       ) : (
         <div className="scroll" tabIndex={0} role="region" aria-label="Landing order">
           <table>
             <thead>
-              <tr className="plain">
-                <th className="num">#</th>
-                <th>Callsign</th>
-                <th>Type</th>
-                <th>STAR</th>
-                <th>Meter fix</th>
-                <th className="num">Time at fix</th>
-                <th className="num">Delay (m:ss)</th>
-                <th>Runway</th>
-                <th className="num">Landing</th>
-                <th className="num">Total delay</th>
-                <th>State</th>
-                <th>Notes</th>
+              <tr>
+                {COLUMNS.map((c) => {
+                  const active = c.key === sort.key;
+                  return (
+                    <th key={c.key} className={c.numeric ? 'num' : ''} aria-sort={active ? (sort.down ? 'descending' : 'ascending') : 'none'}>
+                      <button type="button" onClick={() => setSort({ key: c.key, down: active && !sort.down })}>
+                        {c.label}<span aria-hidden="true" className="arrow">{active ? (sort.down ? '▼' : '▲') : ''}</span>
+                      </button>
+                    </th>
+                  );
+                })}
+                <th className="plainHead">Notes</th>
               </tr>
             </thead>
             <tbody>
-              {slots.map((s, i) => {
-                const a = arrivals.get(s.id);
-                const fix = s.stops.find((x) => x.point === s.meterFix);
-                const notes = [...s.warnings, ...earlyJoin(s), ...(metering.flights.find((f) => f.id === s.id)?.notes ?? [])];
+              {lines.map((l) => {
+                const { s } = l;
+                const open = openId === s.id;
                 return (
                   <Fragment key={s.id}>
-                    <tr className={broken.has(s.id) ? 'broken' : ''}>
-                      <td className="num">{i + 1}</td>
-                      <td>
-                        <button type="button" className="open" aria-expanded={openId === s.id} onClick={() => setOpenId(openId === s.id ? null : s.id)}>
-                          <b>{s.callsign}</b>
-                        </button>
-                      </td>
-                      <td>{a?.aircraftType || '–'}</td>
-                      <td>{s.star ?? '–'}</td>
-                      <td>{s.meterFix ?? '–'}</td>
-                      <td className="num">{fix ? <b>{utcSeconds(fix.sta)}</b> : '–'}</td>
-                      <td className="num">{delay(delayOf(s))}</td>
-                      <td>{s.runway}</td>
-                      <td className="num"><b>{utcSeconds(s.stops.at(-1)?.sta ?? 0)}</b></td>
-                      <td className="num">{delay(landingDelayOf(s))}</td>
-                      <td>{s.manual ? 'Set by you' : STATES[s.state]}</td>
-                      <td className="notes">{notes.join('. ')}</td>
+                    <tr id={`slot-${s.id}`} className={`${broken.has(s.id) ? 'broken' : ''} ${open ? 'opened' : ''}`}>
+                      {COLUMNS.map((c) => (
+                        <td key={c.key} className={c.numeric ? 'num' : ''}>
+                          {c.key === 'callsign' ? <button type="button" className="open" aria-expanded={open} onClick={() => onOpen(open ? null : s.id)}>{c.cell(l, to10)}</button> : c.cell(l, to10)}
+                        </td>
+                      ))}
+                      <td className="notes">{[...s.warnings, ...earlyJoin(s), ...l.doubts].join('. ')}</td>
                     </tr>
-                    {openId === s.id && (
+                    {open && (
                       <tr className="details">
-                        <td colSpan={12}>
-                          <SlotDetails slot={s} before={slots[i - 1]} airport={airport} metering={metering} now={now} />
+                        <td colSpan={COLUMNS.length + 1}>
+                          <SlotDetails slot={s} before={slots[l.order - 2]} airport={airport} metering={metering} now={now} />
                         </td>
                       </tr>
                     )}
@@ -90,11 +128,26 @@ export function MeterTable({ airport, metering, arrivals, now }: Props) {
           </table>
         </div>
       )}
+      <p className="hint">Low confidence means the route, type or wind is uncertain. Normal does not mean accurate: the ETA error has not been measured yet.</p>
     </section>
   );
 }
 
-function SlotDetails({ slot, before, airport, metering, now }: { slot: Slot; before: Slot | undefined; airport: AirportConfig; metering: Metering; now: number }) {
+/** "DAL1 waits for AAL2, which waits for SWA3, which is on its ETA." */
+function Chain({ metering, id }: { metering: Metering; id: string }) {
+  const chain = whyChain(metering.schedule, id);
+  const last = chain.at(-1);
+  if (!last || !chain[0]?.why) return null;
+  return (
+    <p>
+      <b>Why this time:</b>{' '}
+      {chain.filter((c) => c.why).map((c) => `${c.callsign} at ${c.point.replace('RWY', 'runway')}: ${c.why}${c.leader ? ` ${c.leader}` : ''}`).join('. Then ')}.
+      {last.why === null ? ` ${last.callsign} is not waiting for anyone.` : ''}
+    </p>
+  );
+}
+
+export function SlotDetails({ slot, before, airport, metering, now }: { slot: Slot; before: Slot | undefined; airport: AirportConfig; metering: Metering; now: number }) {
   const [waiting, setWaiting] = useState<{ change: Change; problems: string[] } | null>(null);
   const [land, setLand] = useState('');
   const callsign = (id: string | null): string =>
@@ -114,6 +167,7 @@ function SlotDetails({ slot, before, airport, metering, now }: { slot: Slot; bef
 
   return (
     <>
+      <Chain metering={metering} id={id} />
       <table aria-label={`Times for ${me}`}>
         <thead>
           <tr>

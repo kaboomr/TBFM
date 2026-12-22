@@ -1,11 +1,20 @@
 import { useState, type FormEvent } from 'react';
-import type { AirportConfig, Settings } from '@tbfm/engine';
+import type { AirportConfig, Settings, Sourced, Tuning } from '@tbfm/engine';
 import { nextTime, utc } from './format.ts';
 import { defaultLanding, type Metering } from './useMetering.ts';
 
+const TUNABLE: { key: keyof Tuning; name: string; of: (a: AirportConfig) => Sourced<number>; min?: number; max: number; step: number }[] = [
+  { key: 'fixNm', name: 'Miles at meter fixes', of: (a) => a.spacing.fixNm, max: 50, step: 0.5 },
+  { key: 'terminalNm', name: 'Miles at later merges', of: (a) => a.spacing.terminalNm, max: 20, step: 0.5 },
+  { key: 'runwayNm', name: 'Miles at the runway', of: (a) => a.spacing.runwayNm, max: 20, step: 0.5 },
+  { key: 'runwayBufferNm', name: 'Extra miles at the runway', of: (a) => a.spacing.runwayBufferNm, max: 10, step: 0.5 },
+  { key: 'staMin', name: 'Times freeze, minutes before the meter fix', of: (a) => a.freeze.staMin, min: 5, max: 60, step: 1 },
+  { key: 'sequenceMin', name: 'Order freezes this much earlier (min)', of: (a) => a.freeze.sequenceMin, min: 0, max: 30, step: 1 },
+];
+
 /** Landing direction, rate, extra spacing and closures. Every change is applied at once and logged. */
 export function MeterControls({ airport, metering, now }: { airport: AirportConfig; metering: Metering; now: number }) {
-  const { settings, setSettings, extraCostSec } = metering;
+  const { settings, setSettings, extraCostSec, tuning } = metering;
   const [changeTo, setChangeTo] = useState(airport.landings.find((l) => l.flow !== airport.landings[0]?.flow)?.id ?? '');
   const [changeAt, setChangeAt] = useState('');
   const [block, setBlock] = useState({ point: '*', from: '', to: '' });
@@ -74,6 +83,31 @@ export function MeterControls({ airport, metering, now }: { airport: AirportConf
           : `The extra spacing adds ${Math.round(extraCostSec)} s to the average landing delay.`}{' '}
         {settings.extraSec === 0 ? 'Extra spacing is off, so any ETA error cuts into the spacing.' : 'The extra spacing is a provisional choice, not based on measured errors.'}
       </p>
+      <details>
+        <summary>Spacing and freeze times{Object.keys(tuning).length > 0 ? ' (changed by you)' : ''}</summary>
+        <div className="row">
+          {TUNABLE.map((t) => {
+            const { value, label, source } = t.of(airport);
+            const now = tuning[t.key] ?? value;
+            return (
+              <label key={t.key} title={now === value ? source : `Set by you. The airport file says ${value}`}>
+                <span>{t.name}{now !== value ? `, set by you (was ${value})` : label === 'ASSUMPTION' ? ', our assumption' : label === 'SUBSTITUTE' ? ', our substitute' : ''}</span>
+                <input
+                  type="number" min={t.min ?? value} max={t.max} step={t.step} value={now}
+                  onChange={(e) => {
+                    const v = e.target.valueAsNumber;
+                    if (!(v >= (t.min ?? value) && v <= t.max)) return;
+                    const rest = Object.fromEntries(Object.entries(tuning).filter(([k]) => k !== t.key)) as Tuning;
+                    metering.setTuning(v === value ? rest : { ...rest, [t.key]: v }, `${t.name} ${v}`);
+                  }}
+                />
+              </label>
+            );
+          })}
+          {Object.keys(tuning).length > 0 && <button type="button" onClick={() => metering.setTuning({}, 'Spacing and freeze times put back')}>Put all back</button>}
+        </div>
+        <p className="hint">Miles can be raised but not lowered below the airport file. Wake turbulence distances always apply on top. Flights already frozen keep their times, and are listed if those no longer fit.</p>
+      </details>
       <details>
         <summary>Change of direction and closures{next || settings.blocked.length > 0 ? ' (set)' : ''}</summary>
         {next?.from ? (

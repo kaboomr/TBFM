@@ -27,3 +27,6 @@ export function nextTime(text: string, now: Sec): Sec | null {
   const t = midnight + Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0);
   return t < now - 3600 ? t + 86400 : t > now + 82800 ? t - 86400 : t;
 }
+
+/** A time or delay to the nearest 10 seconds, or as it is. For showing only: every check uses the exact time. */
+export const coarse = (seconds: number, to10: boolean): number => (to10 ? Math.round(seconds / 10) * 10 : seconds);

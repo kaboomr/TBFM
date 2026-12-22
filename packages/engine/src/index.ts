@@ -23,3 +23,4 @@ export * from './flows.ts';
 export * from './releases.ts';
 export * from './flowFlights.ts';
 export * from './flowCheck.ts';
+export * from './views.ts';
