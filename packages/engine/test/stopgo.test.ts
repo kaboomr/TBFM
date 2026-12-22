@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { checkFlows, emptyFlowState, fitsFor, issue, planReleases, setRelease, stopAndGo, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
+import { checkFlows, emptyFlowState, fitsFor, issue, ladderAt, planReleases, setRelease, stopAndGo, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
 import { flowContext, real, rule, T0, toy, WEST } from '../../../tools/sim/flows.ts';
 
 const window = { earlySec: 60, lateSec: 60 };
@@ -156,5 +156,41 @@ describe('where a flight can go on the ladder', () => {
   test('nothing for a flight in the air or one that is not there', () => {
     expect(fitsFor(emptyFlowState(), [toy({ id: 'O', crosses: 900 })], ctx, 'O', [window])).toEqual([]);
     expect(fitsFor(emptyFlowState(), flights, ctx, 'Z', [window])).toEqual([]);
+  });
+});
+
+describe('the ladder by wheels-up time', () => {
+  const dep = toy({ id: 'D', from: WEST });
+  const far: FlowFlight = { ...toy({ id: 'E', from: WEST }), departure: 'KELS' };
+  const over = toy({ id: 'O', crosses: 5400 });
+  const ctx = flowContext([rule()], T0, { window });
+  const travel = dep.path(0).time[dep.path(0).names.indexOf('FIX')] ?? 0;
+  const row = planReleases(emptyFlowState(), [dep], ctx).departures[0];
+  if (!row) throw new Error('no row');
+  test('a departure is at its release, not at its time over the place', () => {
+    const state = issue(emptyFlowState(), row, T0 + 1200, window, T0);
+    const { flights } = ladderAt(planReleases(state, [dep, over], ctx), rule(), window, 'KWWW', travel);
+    expect(flights.map((f) => [f.id, f.own])).toEqual([['D', true], ['O', false]]);
+    expect(flights[0]?.wheelsUp).toBe(T0 + 1200);
+    expect(flights[0]?.at).toBeCloseTo(T0 + 1200 + travel, 6);
+  });
+  test('an overflight is in the middle of the stop it causes, where a takeoff would meet it', () => {
+    const { flights } = ladderAt(planReleases(emptyFlowState(), [over], ctx), rule(), window, 'KWWW', travel);
+    const [stop] = stopAndGo(emptyFlowState(), [dep, over], ctx, 'r1', 'KWWW').stops;
+    expect(flights[0]?.wheelsUp).toBeCloseTo(T0 + 5400 - travel, 6);
+    expect(Math.abs((flights[0]?.wheelsUp ?? 0) - ((stop?.from ?? 0) + (stop?.to ?? 0)) / 2)).toBeLessThanOrEqual(1);
+  });
+  test('a release from another airport is placed like an overflight', () => {
+    const state = issue(emptyFlowState(), { ...row, id: 'E', callsign: 'E' }, T0 + 1200, window, T0);
+    const { flights } = ladderAt(planReleases(state, [far], ctx), rule(), window, 'KWWW', travel - 300);
+    expect(flights).toMatchObject([{ id: 'E', own: false }]);
+    expect(flights[0]?.wheelsUp).toBeCloseTo(T0 + 1500, 6);
+  });
+  test('pairs run between the same two places on the ladder', () => {
+    const state = issue(emptyFlowState(), row, T0 + 1200, window, T0);
+    const { pairs } = ladderAt(planReleases(state, [dep, over], ctx), rule(), window, 'KWWW', travel);
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]).toMatchObject({ from: T0 + 1200, lead: { id: 'D' }, trail: { id: 'O' } });
+    expect(pairs[0]?.to).toBeCloseTo(T0 + 5400 - travel, 6);
   });
 });

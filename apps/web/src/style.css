@@ -255,3 +255,9 @@ svg text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .banner.ok { border-color: #0aac23; background: #14281b; }
 .tl .halo, .tl .lead, .tl .axis, .tl .tick, .tl .cross { pointer-events: none; }
 .chip:hover { border-color: var(--accent); }
+.axisTitles { position: relative; display: block; box-sizing: border-box; height: 33px; padding: 0; }
+.axisTitles b { position: absolute; top: 6px; white-space: nowrap; }
+.axisTitles b:nth-child(1) { left: 8px; }
+.axisTitles b:nth-child(2) { left: 30.5%; transform: translateX(-50%); }
+.axisTitles b:nth-child(3) { left: 41%; }
+.axisTitles b:nth-child(4) { right: 8px; }

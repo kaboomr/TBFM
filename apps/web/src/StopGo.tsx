@@ -14,30 +14,28 @@ interface Props {
   now: number;
   chosen: string | null;
   onChoose: (id: string) => void;
+  airport: string;
+  /** Each airport with departures in this flow, and how many. */
+  airports: [icao: string, count: number][];
+  onAirport: (icao: string) => void;
 }
 
 /** When to stop and resume departures from one airport for one flow, and who goes in each gap. All times are wheels-up. */
 export function StopGo(props: Props) {
-  const { flows, rule } = props;
-  const [picked, setPicked] = useState('');
-  const count = new Map<string, number>();
-  for (const d of flows.plan?.departures ?? []) if (d.crossings.some((c) => c.rule === rule.id)) count.set(d.departure, (count.get(d.departure) ?? 0) + 1);
-  const airports = [...count.keys()].sort((a, b) => (count.get(b) ?? 0) - (count.get(a) ?? 0) || (a < b ? -1 : 1));
-  const airport = airports.includes(picked) ? picked : airports[0];
-  if (airport === undefined) return null;
+  const { rule, airport, airports, onAirport } = props;
   return (
     <section className="stopgo" aria-label={`Stop and go for ${airport}`}>
       <div className="row head">
         <h2>Stop and go: {airports.length > 1
-          ? <select aria-label="Departure airport" value={airport} onChange={(e) => setPicked(e.target.value)}>{airports.map((a) => <option key={a} value={a}>{a} ({count.get(a)})</option>)}</select>
+          ? <select aria-label="Departure airport" value={airport} onChange={(e) => onAirport(e.target.value)}>{airports.map(([a, n]) => <option key={a} value={a}>{a} ({n})</option>)}</select>
           : airport} <span className="count">{rule.name}</span></h2>
       </div>
-      <Periods {...props} airport={airport} />
+      <Periods {...props} />
     </section>
   );
 }
 
-function Periods({ flows, rule, now, chosen, onChoose, airport }: Props & { airport: string }) {
+function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
   const { stopAndGo } = flows;
   const [all, setAll] = useState(false);
   const plan = useMemo(() => stopAndGo(rule.id, airport), [stopAndGo, rule.id, airport]);

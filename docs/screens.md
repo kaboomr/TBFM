@@ -34,11 +34,15 @@ own reason, up to six flights.
 | Flows | Saved in this browser by center. A flow that is on is listed whichever center you pick. Only ZTL has examples, and they are made up |
 | Next available release | Type a callsign. The time, window, neighbours and reason appear at once |
 | Stop and go | For one departure airport: when to stop, when to resume, and who could go in each gap. Times marked "try" are suggestions |
-| Ladder | What crosses the place, with "now" at the bottom. **Everyone on it is flying or released.** Waiting flights are listed above it |
+| Ladder | Release (wheels-up) times from one airport, with "now" at the bottom. **Everyone on it is flying or released.** Waiting flights are listed above it |
 | Releases | By departure airport: ready time, release, window, countdown, delay, status and next step |
 | Map | Centers, the place, matching routes and airports. Under each callsign: miles behind the flight ahead now, if it is following it, and predicted at the place |
 
 ### Using the ladder
+
+**Every time on the ladder is a wheels-up time.** A departure is at its release. A flight in the air has no release, so it is
+shown at the takeoff that would put a departure right on top of it at the place. Its real time over the place is beside it.
+The same goes for a flight released from another airport. If several airports have departures in the flow, choose one at the top.
 
 - **Release:** drag a waiting flight into a gap. Or pick it and click a green gap. Or select it, use the arrow keys
   (30 s) or Page Up and Page Down (5 minutes), then press Enter. "Undo" takes it back.
@@ -60,6 +64,8 @@ overflight and the first one after it. With the window of 1 minute each way, one
 
 ## What is approximate
 
+- Flights in the air are placed on the ladder for the picked flight's flying time, or the next waiting flight's if none is picked. They
+  can shift a little when you pick another type. The green gaps are worked out for the picked flight itself.
 - Stop and go times suit every type waiting, so one that climbs differently may still fit inside a stop.
 - "Room for about 2 more" uses the flow's miles, the speed of the second flight and your release window. A join,
   wake turbulence or a fast follower can leave less room. The release list has the exact answer.

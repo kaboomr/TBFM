@@ -540,6 +540,7 @@ Chosen while building milestone 6, without asking. Say if you want any changed:
 | New spacing or freeze settings never move a frozen flight | They are listed as broken, with a button for new times |
 | Times shown to the second. 10 seconds is an option | The rounding in the FAA overview is from 2015, and we inferred it. Checks always use exact times |
 | Moving a released flight must be confirmed. Releasing a waiting one from the ladder has an Undo | The first pilot already has a time |
+| The ladder runs on wheels-up time from one airport, not time over the place | Corrected by the user: a call for release is about when the wheels leave the ground |
 | Only flying and released flights are on the ladder | Asked for by the user. Slots that are only held can still move |
 | Where a gap is too small for the usual window, 30 s each way is offered for that flight only | The usual window stays as it is. The controller sees and chooses it |
 | The first load bar is only what is left of the quarter hour | Flights that have landed are gone from the data |

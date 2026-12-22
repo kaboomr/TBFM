@@ -186,3 +186,28 @@ export function streamAt(plan: FlowPlan, rule: FlowRule, window: Window): { flig
   return { flights: all.map((x) => x.flight), pairs };
 }
 
+
+export interface LadderFlight extends StreamFlight {
+  /** Leaves from the airport of this ladder, and is still on the ground. */
+  own: boolean;
+  /** Its release. For anyone else, the takeoff from this airport that would meet it at the place. */
+  wheelsUp: Sec;
+}
+
+/**
+ * The stream of one flow by takeoff time from one airport: what a controller giving releases there
+ * works in. `flyingSec` is how long a departure takes from wheels-up to the place. Ours.
+ */
+export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport: string, flyingSec: number): { flights: LadderFlight[]; pairs: (StreamPair & { from: Sec; to: Sec })[] } {
+  const { flights, pairs } = streamAt(plan, rule, window);
+  const placed = flights.map((f): LadderFlight => {
+    const row = f.airborne ? undefined : plan.departures.find((d) => d.id === f.id);
+    const own = row?.departure === airport && row.release !== null;
+    return { ...f, own, wheelsUp: own ? (row.release ?? f.at) : f.at - flyingSec };
+  }).sort((a, b) => a.wheelsUp - b.wheelsUp || (a.id < b.id ? -1 : 1));
+  const at = new Map(placed.map((f) => [f.id, f.wheelsUp]));
+  return {
+    flights: placed,
+    pairs: pairs.map((p) => ({ ...p, from: at.get(p.lead.id) ?? 0, to: at.get(p.trail.id) ?? 0 })).sort((a, b) => a.from + a.to - b.from - b.to),
+  };
+}

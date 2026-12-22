@@ -33,6 +33,8 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const [none, setNone] = useState<string | null>(null);
   /** The flow on the timeline and map. */
   const [shownId, setShownId] = useState('');
+  /** The departure airport on the ladder. */
+  const [homeId, setHomeId] = useState('');
   /** A move the controller has asked for but not confirmed. Worked out again at each update. */
   const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
   /** The flight just released from the ladder. */
@@ -58,7 +60,11 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   // Spacing problems of an issued flight are listed with its new time instead.
   const faults = problems.filter((p) => !p.ids.some((id) => broken.some((d) => d.id === id)));
   const lined = (id: string): number | null => flows.line?.departures.find((d) => d.id === id)?.release ?? null;
-  const waiting = departures.filter((d) => d.stage !== 'issued' && d.crossings.some((c) => c.rule === shown?.id)).sort((a, b) => Number(a.stage === 'notReady') - Number(b.stage === 'notReady') || (lined(a.id) ?? Infinity) - (lined(b.id) ?? Infinity));
+  // Releases are given for one airport at a time, because each is a different flying time from the place.
+  const leaving = departures.filter((d) => d.crossings.some((c) => c.rule === shown?.id));
+  const airportsOf = [...new Set(leaving.map((d) => d.departure))].map((a): [string, number] => [a, leaving.filter((d) => d.departure === a).length]).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+  const airport = airportsOf.some(([a]) => a === homeId) ? homeId : airportsOf[0]?.[0];
+  const waiting = departures.filter((d) => d.stage !== 'issued' && d.crossings.some((c) => c.rule === shown?.id) && d.departure === airport).sort((a, b) => Number(a.stage === 'notReady') - Number(b.stage === 'notReady') || (lined(a.id) ?? Infinity) - (lined(b.id) ?? Infinity));
   const running = active.length > 0 && plan !== null;
   const { tryMove } = flows;
   const trial = useMemo(() => (asked && running ? tryMove(asked.id, asked.at) : null), [asked, running, tryMove]);
@@ -211,12 +217,12 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
               <label className="pick">Flow on the timeline and map<select value={shown.id} onChange={(e) => setShownId(e.target.value)}>{active.map((r) => <option key={r.id} value={r.id}>{r.name} ({busy(r)})</option>)}</select></label>
             )}
             <StreamTimeline
-              key={shown.id} plan={flows.ladder ?? plan} waiting={waiting} rule={shown} window={window} tighter={flows.tighter} now={now} chosen={openId}
+              key={shown.id} plan={flows.ladder ?? plan} airport={airport} airports={airportsOf} onAirport={setHomeId} waiting={waiting} rule={shown} window={window} tighter={flows.tighter} now={now} chosen={openId}
               fitsFor={flows.fitsFor} onChoose={(id) => setOpenId(openId === id ? null : id)} onPlace={place}
             />
           </div>
           <div>
-          <StopGo key={shown.id} flows={flows} rule={shown} now={now} chosen={openId} onChoose={setOpenId} />
+          {airport !== undefined && <StopGo key={shown.id} airport={airport} airports={airportsOf} onAirport={setHomeId} flows={flows} rule={shown} now={now} chosen={openId} onChoose={setOpenId} />}
           <NextRelease flows={flows} tracker={feed.tracker} now={now} nameOf={nameOf} />
           <section>
             <h2>Releases <span className="count">{departures.length}</span></h2>
