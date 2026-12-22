@@ -18,6 +18,9 @@ export interface Procedure {
 /** Procedures for airports whose codes share two letters, by name without its number. */
 export type ProcedureShard = Record<string, { sids: Record<string, Procedure>; stars: Record<string, Procedure> }>;
 
+/** Center (ARTCC) boundaries as flat lat, lon rings, for high and for low altitudes. */
+export type Centers = Record<string, { high: number[]; low: number[] }>;
+
 /** Navigation data as built by tools/navdata. */
 export interface NavData {
   effective: string;
@@ -25,6 +28,7 @@ export interface NavData {
   points: Record<string, number[]>;
   airways: Record<string, string[][]>;
   airports: Record<string, [lat: number, lon: number, elevationFt: number]>;
+  centers?: Centers;
   /** Loaded as needed. */
   procedures: ProcedureShard;
 }

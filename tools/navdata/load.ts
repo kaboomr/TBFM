@@ -12,6 +12,7 @@ export function loadNav(): NavData {
     effective,
     points: json(NAV, 'points.json') as NavData['points'],
     airways: json(NAV, 'airways.json') as NavData['airways'],
+    centers: json(NAV, 'centers.json') as NonNullable<NavData['centers']>,
     airports: json(NAV, 'airports.json') as NavData['airports'],
     procedures: Object.assign({}, ...readdirSync(new URL('procedures/', NAV)).map((f) => json(NAV, `procedures/${f}`))) as NavData['procedures'],
   };

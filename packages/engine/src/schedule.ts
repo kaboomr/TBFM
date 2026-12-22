@@ -278,8 +278,22 @@ class Board {
     return out;
   }
 
-  /** Earliest legal times for one way of landing. */
-  try(flight: Arriving, option: Option, froms: (string | null)[], control: Control, free = false): Solution | null {
+  /** Forget a flight, so that it can be given another place. */
+  remove(id: string): void {
+    for (const s of this.slots.get(id)?.stops ?? []) {
+      const key = this.key(s.point);
+      this.at.set(key, (this.at.get(key) ?? []).filter((p) => p.id !== id));
+      const i = key.startsWith('RWY ') ? this.landings.indexOf(s.sta) : -1;
+      if (i >= 0) this.landings.splice(i, 1);
+    }
+    this.slots.delete(id);
+  }
+
+  /**
+   * Earliest legal times for one way of landing. With `takeoff`, that comes first in the
+   * chain, and the times returned begin with it.
+   */
+  try(flight: Arriving, option: Option, froms: (string | null)[], control: Control, free = false, takeoff: Step | null = null): Solution | null {
     const follow = new Set(control.follow ? [control.follow] : []);
     // Each pass either succeeds or adds one flight to stay behind, so this always ends.
     for (;;) {
@@ -293,9 +307,10 @@ class Board {
         last.forbidden.push({ after: -Infinity, before: control.landAt, rule: 'Set by controller' });
         last.forbidden.push({ after: control.landAt, before: Infinity, rule: 'Set by controller' });
       }
+      if (takeoff) steps.unshift(takeoff);
       const found = solve(steps);
       if (!found) return null;
-      const passes = this.swapped(flight.id, option.stops, froms, found.times);
+      const passes = this.swapped(flight.id, option.stops, froms, takeoff ? found.times.slice(1) : found.times);
       if (!passes || follow.has(passes)) return found;
       follow.add(passes);
     }
@@ -590,6 +605,64 @@ export function schedule(
       ...lost,
     ].sort((a, b) => byText(a.callsign, b.callsign)),
   };
+}
+
+export interface ArrivalFit {
+  option: Option;
+  takeoff: Sec;
+  /** What stops the takeoff or a later place being any earlier. */
+  why: Forbidden | null;
+  times: Sec[];
+}
+
+/** The metered arrivals of one airport, as a flight still on the ground sees them. */
+export class ArrivalSide {
+  private readonly board: Board;
+
+  constructor(s: Schedule, ctx: ScheduleContext) {
+    this.board = new Board(ctx, s.passed);
+    for (const slot of s.slots) this.board.add(slot);
+  }
+
+  has(id: string): boolean {
+    return this.board.slots.has(id);
+  }
+
+  /** Take a flight out for a moment. Give the result to `put` to restore it. */
+  take(id: string): Slot | undefined {
+    const slot = this.board.slots.get(id);
+    this.board.remove(id);
+    return slot;
+  }
+
+  put(slot: Slot): void {
+    this.board.add(slot);
+  }
+
+  /**
+   * Earliest landing, and the takeoff that gives it, around every flight that has a time.
+   * `flight` holds times for a takeoff at `takeoff.earliest`. One chain from takeoff to
+   * runway, docs/design.md section 5. The delay is taken on the ground if that lands as soon.
+   */
+  fit(flight: Arriving, takeoff: Step): ArrivalFit | null {
+    let best: ArrivalFit | null = null;
+    const landing = (x: ArrivalFit | null): Sec => x?.times.at(-1) ?? Infinity;
+    for (const option of flight.options) {
+      const froms = fromsOf(option, undefined);
+      const found = this.board.try(flight, option, froms, {}, true, takeoff);
+      if (!found) continue;
+      const rigid = { ...option, stops: option.stops.map((s) => ({ ...s, slackSec: 0 })) };
+      const onGround = this.board.try(flight, rigid, froms, {}, true, takeoff);
+      const { times, why } = onGround && (onGround.times.at(-1) ?? Infinity) <= (found.times.at(-1) ?? 0) ? onGround : found;
+      const fit: ArrivalFit = { option, takeoff: times[0] ?? takeoff.earliest, times: times.slice(1), why: why.findLast((w) => w !== null) ?? null };
+      if (landing(fit) < landing(best)) best = fit;
+    }
+    return best;
+  }
+
+  place(flight: Arriving, { option, times }: ArrivalFit): void {
+    this.board.add(toSlot(flight, option, times, [], fromsOf(option, undefined), 'frozen', true));
+  }
 }
 
 /** Forget the times of these flights, so that the next update finds new ones around the rest. */

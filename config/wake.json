@@ -92,5 +92,51 @@
   },
   "unknownNm": 10,
   "unknownNote": "The order asks for 10 miles ahead of and behind an aircraft whose weight class is not known",
-  "sameRunwayFt": 2500
+  "sameRunwayFt": 2500,
+  "departureSource": "https://www.faa.gov/air_traffic/publications/atpubs/atc_html/chap3_section_9.html",
+  "departureNote": "Seconds between takeoffs from one runway, para 3-9-6 f and g. The 60 s for other pairs and 180 s behind an unknown type are ours",
+  "departureSec": {
+    "A": {
+      "B": 180,
+      "C": 180,
+      "D": 180,
+      "E": 180,
+      "F": 180,
+      "G": 180,
+      "H": 180,
+      "I": 180
+    },
+    "B": {
+      "B": 120,
+      "C": 120,
+      "D": 120,
+      "E": 120,
+      "F": 120,
+      "G": 120,
+      "H": 120,
+      "I": 120
+    },
+    "C": {
+      "E": 120,
+      "F": 120,
+      "G": 120,
+      "H": 120,
+      "I": 120
+    },
+    "D": {
+      "B": 120,
+      "C": 120,
+      "D": 120,
+      "E": 120,
+      "F": 120,
+      "G": 120,
+      "H": 120,
+      "I": 120
+    },
+    "E": {
+      "I": 120
+    }
+  },
+  "takeoffSec": 60,
+  "unknownTakeoffSec": 180
 }

@@ -1,6 +1,6 @@
 import { casToTas, soundKt } from './atmosphere.ts';
 import { phaseOf } from './arrivals.ts';
-import { bearingDeg, distanceNm } from './geo.ts';
+import { bearingDeg, destination, distanceNm } from './geo.ts';
 import { performanceFor, type Performance, type PerformanceData } from './performance.ts';
 import type { Route, RoutePoint } from './route.ts';
 import { positionAt, type Track } from './tracker.ts';
@@ -115,6 +115,18 @@ export function remainingRoute(
 const inRange = (v: number | null | undefined, [low, high]: [number, number]): v is number =>
   v !== null && v !== undefined && v >= low && v <= high;
 
+/** Add unnamed points so that no leg is longer than `everyNm`. */
+export function densify(path: RoutePoint[], everyNm: number): RoutePoint[] {
+  return path.flatMap((p, i) => {
+    const from = path[i - 1];
+    if (!from) return [p];
+    const nm = distanceNm(from.position, p.position);
+    const parts = Math.ceil(nm / everyNm);
+    const course = bearingDeg(from.position, p.position);
+    return [...Array.from({ length: Math.max(0, parts - 1) }, (_, k): RoutePoint => ({ name: '', position: destination(from.position, course, (nm * (k + 1)) / parts) })), p];
+  });
+}
+
 /** Fly the same path three times: normally, as fast and as slow as is sensible. */
 function flyAll(
   path: RoutePoint[],
@@ -146,7 +158,10 @@ function weatherReasons(weather: Weathered, usedStillAir: boolean, now: Sec): st
   return usedStillAir ? ['No wind data for part of the route'] : [];
 }
 
-/** Predict an airborne flight. The one prediction path for every screen. */
+/**
+ * Predict an airborne flight. The one prediction path for every screen. `everyNm` adds
+ * crossings between the named points, for spacing along a whole path.
+ */
 export function predict(
   track: Track,
   route: Route,
@@ -154,6 +169,7 @@ export function predict(
   fieldFt: number,
   weather: Weathered,
   now: Sec,
+  everyNm = Infinity,
 ): Prediction | null {
   const { report } = track;
   const plan = report.plan;
@@ -219,7 +235,7 @@ export function predict(
   const state: FlightState = {
     at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, cruiseNoWindKt, speedRatio, speedFactor: 1,
   };
-  const { crossings, usedStillAir } = flyAll([here, ...ahead], state, perf, data, fieldFt, weather.at);
+  const { crossings, usedStillAir } = flyAll(densify([here, ...ahead], everyNm), state, perf, data, fieldFt, weather.at);
   if ((crossings.at(-1)?.altitudeFt ?? 0) > fieldFt + JOIN.tooHighFt) reasons.push('Too high for a normal descent');
   reasons.push(...weatherReasons(weather, usedStillAir, now));
   return { crossings, distanceNm: crossings.at(-1)?.distanceNm ?? 0, reasons };
@@ -237,6 +253,7 @@ export function predictFromTakeoff(
   fieldFt: number,
   weather: Weathered,
   wheelsUp: Sec,
+  everyNm = Infinity,
 ): Prediction | null {
   if (route.startsLate || route.points.length < 2) return null;
   const perf = performanceFor(plan.aircraftType, data);
@@ -255,7 +272,7 @@ export function predictFromTakeoff(
     speedRatio: 1,
     speedFactor: 1,
   };
-  const { crossings, usedStillAir } = flyAll(route.points, state, perf, data, fieldFt, weather.at);
+  const { crossings, usedStillAir } = flyAll(densify(route.points, everyNm), state, perf, data, fieldFt, weather.at);
   reasons.push(...weatherReasons(weather, usedStillAir, wheelsUp));
   return { crossings, distanceNm: crossings.at(-1)?.distanceNm ?? 0, reasons };
 }

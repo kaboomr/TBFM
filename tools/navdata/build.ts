@@ -1,7 +1,7 @@
 /**
  * Builds compact navigation data from two public FAA products of the same cycle:
  *   node tools/navdata/build.ts --nasr DIR --cifp FILE --out apps/web/public/nav
- * DIR holds the NASR CSV files (APT, FIX, NAV, AWY, STAR and DP groups), FILE is
+ * DIR holds the NASR CSV files (APT, FIX, NAV, AWY, ARB, STAR and DP groups), FILE is
  * FAACIFP18. See tools/navdata/README.md for the downloads.
  *
  * Routes come from NASR, because it also lists conventional procedures that the
@@ -176,6 +176,18 @@ function addProcedures(file: string, codeColumn: string, kind: 'sids' | 'stars')
 addProcedures('STAR_RTE', 'STAR_COMPUTER_CODE', 'stars');
 addProcedures('DP_RTE', 'DP_COMPUTER_CODE', 'sids');
 
+// Center (ARTCC) boundaries. In this data each is one ring, for high and for low altitudes.
+const centers: Record<string, { high: number[]; low: number[] }> = {};
+for (const [key, rows] of Map.groupBy(table('ARB_SEG').filter((r) => get(r, 'TYPE') === 'ARTCC'), (r) => `${get(r, 'LOCATION_ID')} ${get(r, 'ALTITUDE')}`)) {
+  const [id = '', level] = key.split(' ');
+  if (level !== 'HIGH' && level !== 'LOW') continue;
+  rows.sort((a, b) => Number(a.POINT_SEQ) - Number(b.POINT_SEQ));
+  const ends = rows.filter((r) => get(r, 'BNDRY_PT_DESCRIP').includes('POINT OF BEGINNING')).length;
+  if (ends > 1) throw new Error(`${key} has more than one ring`);
+  for (const r of rows) effective.add(get(r, 'EFF_DATE'));
+  (centers[id] ??= { high: [], low: [] })[level === 'HIGH' ? 'high' : 'low'] = rows.flatMap((r) => [degrees(r.LAT_DECIMAL), degrees(r.LONG_DECIMAL)]);
+}
+
 if (effective.size !== 1) throw new Error(`Mixed effective dates: ${[...effective].join(', ')}`);
 const date = [...effective][0]?.replaceAll('/', '-') ?? '';
 
@@ -193,6 +205,7 @@ let bytes = save('meta.json', { effective: date, source: 'FAA NASR subscription 
 bytes += save('points.json', sorted(points));
 bytes += save('airways.json', sorted(airways));
 bytes += save('airports.json', sorted(airports));
+bytes += save('centers.json', sorted(centers));
 // Split by the first two letters, so the app loads only the airports it needs.
 for (const [prefix, list] of Map.groupBy([...byAirport.keys()].sort(), (k) => k.slice(0, 2))) {
   const shard: ProcedureShard = Object.fromEntries(list.flatMap((k) => { const p = byAirport.get(k); return p ? [[k, p]] : []; }));

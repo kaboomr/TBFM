@@ -25,10 +25,10 @@ export interface Solution {
   why: (Forbidden | null)[];
 }
 
-type Range = [low: number, high: number];
+export type Range = [low: number, high: number];
 
 /** Whole seconds in `ranges` that no rule forbids. */
-function allowed(ranges: Range[], forbidden: Forbidden[]): Range[] {
+export function allowed(ranges: Range[], forbidden: Forbidden[]): Range[] {
   let left = ranges;
   for (const f of forbidden) {
     const next: Range[] = [];

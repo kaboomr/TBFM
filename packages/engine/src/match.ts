@@ -2,7 +2,7 @@ import { bearingDeg, destination, distanceNm } from './geo.ts';
 import type { NavData } from './navdata.ts';
 import type { FixPoint, Network } from './network.ts';
 import type { PerformanceData } from './performance.ts';
-import { predict, remainingRoute, type Prediction, type Weathered } from './predict.ts';
+import { predict, predictFromTakeoff, remainingRoute, type Prediction, type Weathered } from './predict.ts';
 import { parseRoute, type Route, type RoutePoint } from './route.ts';
 import { positionAt, type Track } from './tracker.ts';
 import type { AirportConfig, FlightPlan, Landing, LatLon, Sec, Threshold } from './types.ts';
@@ -108,7 +108,7 @@ const starName = (route: Route): string | null => route.star?.replace(/\d[A-Z]?$
  * one has. Then the flight keeps it, and shares the sequence at every place both STARs cross.
  */
 function chooseStar(
-  track: Track, plan: FlightPlan, filed: Route, flow: string, airport: AirportConfig, nav: NavData, now: Sec,
+  track: Track | null, plan: FlightPlan, filed: Route, flow: string, airport: AirportConfig, nav: NavData, now: Sec,
 ): { star: string | null; kept: boolean } {
   const name = starName(filed);
   const config = name ? airport.stars[name] : undefined;
@@ -119,6 +119,7 @@ function chooseStar(
   // Prefer one that has the pilot's transition.
   const other = others.find((o) => o.route.complete) ?? others[0];
   if (!other) return { star: name, kept: true };
+  if (!track) return { star: other.star, kept: false };
   const next = remainingRoute(positionAt(track, now), track.trackDeg, filed).ahead[0];
   const onlyOld = next !== undefined && !other.route.points.some((p) => p.name === next.name);
   return onlyOld ? { star: name, kept: true } : { star: other.star, kept: false };
@@ -172,12 +173,23 @@ function stopsOf(prediction: Prediction, network: Network, meterFix: string | nu
  * will be spaced. An empty `options` always comes with a reason in `notes`.
  */
 export function matchFlight(track: Track, landings: Landing[], ctx: MatchContext): Arriving {
-  const { airport, network, nav, performance, weather, now } = ctx;
-  const { report } = track;
-  const plan = report.plan;
-  const type = plan ? performance.types[plan.aircraftType] : undefined;
-  const result: Arriving = { id: report.id, callsign: report.callsign, cwt: type?.[2] ?? null, options: [], notes: [] };
-  if (!plan) return { ...result, notes: ['No flight plan'] };
+  const { id, callsign, plan } = track.report;
+  if (!plan) return { id, callsign, cwt: null, options: [], notes: ['No flight plan'] };
+  return waysIn({ id, callsign }, plan, track, landings, ctx, (route) => predict(track, route, ctx.performance, ctx.airport.elevationFt.value, ctx.weather, ctx.now));
+}
+
+/** The same for a flight on the ground that takes off at `ctx.now`. Never a gate time. */
+export function matchDeparture(flight: { id: string; callsign: string }, plan: FlightPlan, landings: Landing[], ctx: MatchContext): Arriving {
+  const fromFt = ctx.nav.airports[plan.departure]?.[2] ?? 0;
+  return waysIn(flight, plan, null, landings, ctx, (route) => predictFromTakeoff(plan, route, ctx.performance, fromFt, ctx.airport.elevationFt.value, ctx.weather, ctx.now));
+}
+
+function waysIn(
+  flight: { id: string; callsign: string }, plan: FlightPlan, track: Track | null, landings: Landing[], ctx: MatchContext,
+  fly: (route: Route) => Prediction | null,
+): Arriving {
+  const { airport, network, nav, performance, now } = ctx;
+  const result: Arriving = { ...flight, cwt: performance.types[plan.aircraftType]?.[2] ?? null, options: [], notes: [] };
   const filed = parseRoute(plan, nav);
   if (filed.points.length === 0) return { ...result, notes: filed.notes };
 
@@ -199,7 +211,7 @@ export function matchFlight(track: Track, landings: Landing[], ctx: MatchContext
         config ? MATCH.starNm : MATCH.looseNm,
         (p) => (config ? p.kind !== 'terminal' : p.kind === 'meterFix'),
       );
-      const prediction = predict(track, { ...route, points: path }, performance, airport.elevationFt.value, weather, now);
+      const prediction = fly({ ...route, points: path });
       if (!prediction || prediction.crossings.length === 0) continue;
       for (const r of prediction.reasons) notes.add(r);
 

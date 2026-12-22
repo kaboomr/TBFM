@@ -2,7 +2,7 @@ import { casToTas, soundKt } from './atmosphere.ts';
 import { bearingDeg, destination, distanceNm } from './geo.ts';
 import { interpolate, type Performance, type PerformanceData } from './performance.ts';
 import type { RoutePoint } from './route.ts';
-import type { Sec } from './types.ts';
+import type { LatLon, Sec } from './types.ts';
 import { groundspeed, stillAir, type WeatherAt } from './wind.ts';
 
 /** Our assumptions for the shape of a flight. */
@@ -22,6 +22,7 @@ export const FLIGHT = {
 
 export interface Crossing {
   name: string;
+  position: LatLon;
   eta: Sec;
   altitudeFt: number;
   groundspeedKt: number;
@@ -147,7 +148,7 @@ export function fly(
       else if (descending) alt = Math.max(Math.min(alt, interpolate(descent, remaining)), alt - (profile.maxDescentFpm * dt) / 60);
     }
     flown += leg.nm;
-    crossings.push({ name: leg.to.name, eta: t, altitudeFt: alt, groundspeedKt: gs, distanceNm: flown });
+    crossings.push({ name: leg.to.name, position: leg.to.position, eta: t, altitudeFt: alt, groundspeedKt: gs, distanceNm: flown });
   }
   return { crossings, usedStillAir };
 }

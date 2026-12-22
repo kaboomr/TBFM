@@ -13,6 +13,11 @@ export interface Wake {
   unknownNm: number;
   /** Runways closer than this count as one. */
   sameRunwayFt: number;
+  /** Seconds between takeoffs from one runway, by leader then follower. */
+  departureSec: WakeTable;
+  /** For any other pair, and behind a leader whose category is not known. */
+  takeoffSec: number;
+  unknownTakeoffSec: number;
 }
 
 export interface Crosser {
@@ -44,6 +49,10 @@ export function runwayGap(leader: Crosser, follower: Crosser, spacing: AirportCo
     Math.max(spacing.runwayNm.value, wakeNm(wake.onApproach, leader.cwt, follower.cwt, wake.unknownNm)) + spacing.runwayBufferNm.value;
   return { nm, sec: Math.ceil((3600 * nm) / follower.groundspeedKt) + spacing.occupancySec.value + extraSec };
 }
+
+/** Seconds between two takeoffs from the same runway. Wake: JO 7110.65BB para 3-9-6 f and g. The rest is ours. */
+export const takeoffGap = (leader: string | null, follower: string | null, wake: Wake): number =>
+  leader === null ? wake.unknownTakeoffSec : Math.max(wake.takeoffSec, follower === null ? Math.max(0, ...Object.values(wake.departureSec[leader] ?? {})) : (wake.departureSec[leader]?.[follower] ?? 0));
 
 /**
  * Runways that share a wake, by runway. Each group is named after its first runway.
