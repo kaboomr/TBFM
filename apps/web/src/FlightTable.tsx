@@ -1,28 +1,45 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 import type { Arrival } from '@tbfm/engine';
+import { FlightDetails } from './FlightDetails.tsx';
 import { thousands, timeToGo, utc } from './format.ts';
+import type { FlightEta } from './useEtas.ts';
+
+export type Row = Arrival & { model: FlightEta | undefined };
 
 interface Column {
   key: string;
   label: string;
   numeric?: boolean;
-  sort: (a: Arrival) => string | number;
-  cell: (a: Arrival, now: number) => ReactNode;
+  sort: (a: Row) => string | number;
+  cell: (a: Row, now: number) => ReactNode;
 }
 
 const ARROWS = { climbing: '↑', descending: '↓', level: '', unknown: '' } as const;
+
+const etaOf = (a: Row): number | null => a.model?.prediction.crossings.at(-1)?.eta ?? null;
+/** From take-off to landing, for flights not yet airborne. */
+function flyingTime(a: Row): number | null {
+  const eta = etaOf(a);
+  return a.model?.fromTakeoff && eta !== null ? eta - a.model.start : null;
+}
+const notesOf = (a: Row): string => [...new Set([...a.notes, ...(a.model?.prediction.reasons ?? [])])].join('. ');
 
 const COLUMNS: Column[] = [
   { key: 'callsign', label: 'Callsign', sort: (a) => a.callsign, cell: (a) => <b>{a.callsign}</b> },
   { key: 'type', label: 'Type', sort: (a) => a.aircraftType, cell: (a) => a.aircraftType || '–' },
   { key: 'from', label: 'From', sort: (a) => a.departure, cell: (a) => a.departure || '–' },
   {
-    key: 'eta', label: 'Simple ETA', numeric: true, sort: (a) => a.eta ?? Infinity,
-    cell: (a) => (a.eta === null ? '–' : <b>{utc(a.eta)}</b>),
+    key: 'eta', label: 'ETA', numeric: true, sort: (a) => etaOf(a) ?? a.eta ?? Infinity,
+    cell: (a) => (etaOf(a) === null ? '–' : <b>{utc(etaOf(a) ?? 0)}</b>),
   },
   {
-    key: 'togo', label: 'To go (h:mm)', numeric: true, sort: (a) => a.eta ?? Infinity,
-    cell: (a, now) => (a.eta === null ? '–' : timeToGo(a.eta - now)),
+    key: 'togo', label: 'To go (h:mm)', numeric: true, sort: (a) => etaOf(a) ?? a.eta ?? Infinity,
+    cell: (a, now) => (etaOf(a) === null ? '–' : timeToGo((etaOf(a) ?? 0) - now)),
+  },
+  { key: 'simple', label: 'Simple ETA', numeric: true, sort: (a) => a.eta ?? Infinity, cell: (a) => (a.eta === null ? '–' : utc(a.eta)) },
+  {
+    key: 'flying', label: 'Flying time (h:mm)', numeric: true, sort: (a) => flyingTime(a) ?? Infinity,
+    cell: (a) => (flyingTime(a) === null ? '–' : timeToGo(flyingTime(a) ?? 0)),
   },
   { key: 'dist', label: 'Distance (nm)', numeric: true, sort: (a) => a.distanceNm, cell: (a) => thousands(a.distanceNm) },
   {
@@ -39,20 +56,23 @@ const COLUMNS: Column[] = [
     key: 'age', label: 'Position age (s)', numeric: true, sort: (a) => a.positionAgeSec,
     cell: (a) => thousands(a.positionAgeSec),
   },
-  { key: 'notes', label: 'Notes', sort: (a) => a.notes.join(), cell: (a) => a.notes.join('. ') },
+  { key: 'notes', label: 'Notes', sort: notesOf, cell: notesOf },
 ];
 
 interface Props {
   caption: string;
-  flights: Arrival[];
+  flights: Row[];
   now: number;
   empty: string;
   /** Column keys to leave out where they would always be blank. */
   hide?: string[];
   initialSort: string;
+  openId: string | null;
+  onOpen: (id: string | null) => void;
 }
 
-export function FlightTable({ caption, flights, now, empty, hide = [], initialSort }: Props) {
+export function FlightTable({ caption, flights, now, empty, hide = [], initialSort, openId, onOpen }: Props) {
+  const base = useId();
   const [sort, setSort] = useState({ key: initialSort, down: false });
   const columns = COLUMNS.filter((c) => !hide.includes(c.key));
   const by = columns.find((c) => c.key === sort.key);
@@ -94,11 +114,31 @@ export function FlightTable({ caption, flights, now, empty, hide = [], initialSo
             </thead>
             <tbody>
               {rows.map((a) => (
-                <tr key={a.id}>
-                  {columns.map((c) => (
-                    <td key={c.key} className={c.numeric ? 'num' : ''}>{c.cell(a, now)}</td>
-                  ))}
-                </tr>
+                <Fragment key={a.id}>
+                  <tr>
+                    {columns.map((c) => (
+                      <td key={c.key} className={c.numeric ? 'num' : c.key === 'notes' ? 'notes' : ''}>
+                        {c.key === 'callsign' && a.model ? (
+                          <button
+                            type="button" className="open" aria-expanded={openId === a.id} aria-controls={`${base}-details`}
+                            onClick={() => onOpen(openId === a.id ? null : a.id)}
+                          >
+                            {c.cell(a, now)}
+                          </button>
+                        ) : (
+                          c.cell(a, now)
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+                  {openId === a.id && a.model && (
+                    <tr id={`${base}-details`} className="details">
+                      <td colSpan={columns.length}>
+                        <FlightDetails callsign={a.callsign} model={a.model} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               ))}
             </tbody>
           </table>

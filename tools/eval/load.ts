@@ -79,7 +79,7 @@ export function windsFor(folder: string): (now: Sec) => Weathered {
     }
     const bytes = readFileSync(file);
     const grid = decodeWinds(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
-    const w = { at: windField(grid), until: grid.times.at(-1) ?? null };
+    const w = { at: windField(grid), run: grid.run };
     cache.set(hour, w);
     return w;
   };

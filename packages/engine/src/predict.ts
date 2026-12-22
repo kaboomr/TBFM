@@ -16,7 +16,7 @@ export const JOIN = {
   directDeg: 4,
   /** Never assume a turn sharper than this. */
   sharpestTurnDeg: 110,
-  /** Winds older than this are flagged. */
+  /** Forecasts made longer ago than this are flagged. */
   oldWindSec: 6 * 3600,
   staleSec: 60,
   /** Steady flight this far below the filed level early on will climb again. */
@@ -25,8 +25,8 @@ export const JOIN = {
 
 export interface Weathered {
   at: WeatherAt | null;
-  /** Last time the winds cover, or null without winds. */
-  until: Sec | null;
+  /** When the forecast was made, or null without winds. */
+  run: Sec | null;
 }
 
 export interface Prediction {
@@ -137,8 +137,8 @@ function flyAll(
 }
 
 function weatherReasons(weather: Weathered, usedStillAir: boolean, now: Sec): string[] {
-  if (!weather.at || weather.until === null) return ['No wind data'];
-  if (now - weather.until > JOIN.oldWindSec) return ['Wind data is old'];
+  if (!weather.at || weather.run === null) return ['No wind data'];
+  if (now - weather.run > JOIN.oldWindSec) return ['Wind data is old'];
   return usedStillAir ? ['No wind data for part of the route'] : [];
 }
 
@@ -177,13 +177,17 @@ export function predict(
   const mayClimb = phase === 'climbing' || (phase !== 'descending' && early && altitudeFt < filedFt - JOIN.levelBelowFiledFt);
   const cruiseAltitudeFt = mayClimb ? Math.max(filedFt, altitudeFt) : altitudeFt;
 
-  // Observed airspeed, using the wind here. Without wind this keeps the present groundspeed.
-  const w = weather.at?.(position, altitudeFt, now) ?? stillAir(altitudeFt);
+  // Observed airspeed, using the wind here. Without it the present groundspeed is kept, but
+  // only until wind data begins: groundspeed already holds a wind that must not count twice.
+  const windHere = weather.at?.(position, altitudeFt, now) ?? null;
+  const w = windHere ?? stillAir(altitudeFt);
   const course = track.trackDeg ?? bearingDeg(position, ahead[0]?.position ?? position);
   const observedTas = airspeed(report.groundspeedKt, course, w);
   const filedTas = inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt;
   const cruising = !mayClimb && phase !== 'descending';
-  const cruiseTasKt = cruising && inRange(observedTas, profile.tasRangeKt) ? observedTas : filedTas;
+  const observed = cruising && inRange(observedTas, profile.tasRangeKt);
+  const cruiseTasKt = observed && windHere ? observedTas : filedTas;
+  const cruiseNoWindKt = cruising && !windHere ? report.groundspeedKt : cruiseTasKt;
 
   // A STAR speed limit stays in force after its fix is passed.
   const passed = route.points.slice(0, Math.max(0, route.points.indexOf(ahead[0] ?? { name: '', position })));
@@ -204,7 +208,7 @@ export function predict(
   const speedRatio = !cruising && inRange(ratio, [0.7, 1.3]) ? ratio : 1; // limits are ours
 
   const state: FlightState = {
-    at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, speedRatio, speedFactor: 1,
+    at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, cruiseNoWindKt, speedRatio, speedFactor: 1,
   };
   const { crossings, usedStillAir } = flyAll([here, ...ahead], state, perf, data, fieldFt, weather.at);
   reasons.push(...weatherReasons(weather, usedStillAir, now));
@@ -229,13 +233,15 @@ export function predictFromTakeoff(
   const { profile } = perf;
   const reasons = [...route.notes];
   if (!perf.known) reasons.push(plan.aircraftType ? `Unknown type ${plan.aircraftType}` : 'No aircraft type');
+  const cruiseTasKt = inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt;
   const state: FlightState = {
     at: wheelsUp,
     altitudeFt: departureFt,
     departureFt,
     mayClimb: true,
     cruiseAltitudeFt: plan.cruiseAltitudeFt ?? profile.cruiseAltitudeFt,
-    cruiseTasKt: inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt,
+    cruiseTasKt,
+    cruiseNoWindKt: cruiseTasKt,
     speedRatio: 1,
     speedFactor: 1,
   };

@@ -10,13 +10,13 @@ const nav = loadNav();
 const data = loadPerformance();
 const b738 = performanceFor('B738', data);
 const calm: WeatherAt = (_, alt) => stillAir(alt);
-const calmAir: Weathered = { at: calm, until: T0 + 1e6 };
+const calmAir: Weathered = { at: calm, run: T0 };
 const ORIGIN = { lat: 35, lon: -100 };
 const east = (nm: number): LatLon => destination(ORIGIN, 90, nm);
 const point = (name: string, nm: number, limit?: RoutePoint['limit']): RoutePoint => ({ name, position: east(nm), ...(limit && { limit }) });
 
 const cruise = (over: Partial<FlightState> = {}): FlightState => ({
-  at: T0, altitudeFt: 35000, departureFt: null, mayClimb: false, cruiseAltitudeFt: 35000, cruiseTasKt: 450, speedRatio: 1, speedFactor: 1, ...over,
+  at: T0, altitudeFt: 35000, departureFt: null, mayClimb: false, cruiseAltitudeFt: 35000, cruiseTasKt: 450, cruiseNoWindKt: 450, speedRatio: 1, speedFactor: 1, ...over,
 });
 
 describe('fly', () => {
@@ -139,19 +139,28 @@ describe('predict', () => {
     expect(predict(t, route, data, field, calmAir, T0)?.crossings[0]?.groundspeedKt).toBeLessThanOrEqual(casToTas(210, 12000, standardTempK(12000)) + 0.5);
   });
   it('keeps the present groundspeed when there is no wind data, and says so', () => {
-    const x = predict(track({ at: route.points[5]?.position ?? ORIGIN, kt: 500 }), route, data, field, { at: null, until: null }, T0);
+    const x = predict(track({ at: route.points[5]?.position ?? ORIGIN, kt: 500 }), route, data, field, { at: null, run: null }, T0);
     expect(x?.reasons).toContain('No wind data');
     expect(x?.crossings[2]?.groundspeedKt).toBeCloseTo(500, 0);
   });
   it('uses the wind ahead, not only the wind here', () => {
     const at = route.points[8]?.position ?? ORIGIN;
-    const later: Weathered = { at: (q, alt) => ({ u: q.lon > -103 ? 80 : 0, v: 0, tempK: standardTempK(alt) }), until: T0 + 1e6 };
+    const later: Weathered = { at: (q, alt) => ({ u: q.lon > -103 ? 80 : 0, v: 0, tempK: standardTempK(alt) }), run: T0 };
     expect(landing(predict(track({ at }), route, data, field, later, T0))).toBeLessThan(landing(predict(track({ at }), route, data, field, calmAir, T0)) - 60);
+  });
+  it('does not count an unknown wind twice', () => {
+    // Over the ocean there is no wind data. 600 kt of groundspeed there is not 600 kt of airspeed.
+    const at = route.points[5]?.position ?? ORIGIN;
+    const half: Weathered = { at: (q, alt) => (q.lon > at.lon + 1 ? { u: 100, v: 0, tempK: standardTempK(alt) } : null), run: T0 };
+    const x = predict(track({ at, kt: 600 }), route, data, field, half, T0);
+    const fastest = Math.max(...(x?.crossings.slice(3).map((c) => c.groundspeedKt) ?? []));
+    expect(fastest).toBeLessThanOrEqual(550.5);
+    expect(x?.reasons).toContain('No wind data for part of the route');
   });
   it('lists every reason to doubt an ETA', () => {
     const t = track({ at: destination(route.points[8]?.position ?? ORIGIN, 0, 60), trackDeg: 90, jumped: true });
     t.report.plan = { ...p, aircraftType: 'ZZZZ' };
-    const reasons = predict(t, route, data, field, { at: calm, until: T0 - 1e5 }, T0 + 100)?.reasons.join('; ');
+    const reasons = predict(t, route, data, field, { at: calm, run: T0 - 1e5 }, T0 + 100)?.reasons.join('; ');
     for (const r of ['Off route', 'Unknown type ZZZZ', 'Position jumped', 'Old position', 'Wind data is old']) expect(reasons).toContain(r);
   });
   it('gives no prediction without a plan or a destination', () => {
@@ -174,7 +183,7 @@ describe('predict', () => {
         trackDeg: random() < 0.1 ? null : random() * 360, verticalSpeedFpm: random() < 0.1 ? null : random() * 6000 - 3000,
       });
       t.report.plan = { ...p, aircraftType: types[i % types.length] ?? '', cruiseTasKt: random() * 900, cruiseAltitudeFt: random() < 0.2 ? null : random() * 45000 };
-      const x = predict(t, route, data, field, { at: random() < 0.2 ? null : wind, until: T0 }, T0);
+      const x = predict(t, route, data, field, { at: random() < 0.2 ? null : wind, run: T0 }, T0);
       if (!x) throw new Error('no prediction');
       let last = T0;
       for (const c of x.crossings) {

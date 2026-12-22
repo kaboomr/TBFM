@@ -38,6 +38,8 @@ export interface FlightState {
   mayClimb: boolean;
   cruiseAltitudeFt: number;
   cruiseTasKt: number;
+  /** Groundspeed to use in cruise wherever there is no wind data. */
+  cruiseNoWindKt: number;
   /** Observed / modelled airspeed now. Fades to 1. */
   speedRatio: number;
   /** Share of normal speed, for the earliest and latest times. */
@@ -112,6 +114,7 @@ export function fly(
 
       const middle = destination(leg.from, bearingDeg(leg.from, leg.to.position), done + step / 2);
       let w = weather?.(middle, alt, t) ?? null;
+      const windKnown = w !== null;
       if (!w) {
         w = stillAir(alt);
         usedStillAir = true;
@@ -126,7 +129,7 @@ export function fly(
         if (remaining <= terminal.finalNm) limitKt = Math.min(limitKt, perf.approachKt);
       }
       let tas: number;
-      if (steady) tas = start.cruiseTasKt;
+      if (steady) tas = windKnown ? start.cruiseTasKt : start.cruiseNoWindKt;
       else {
         let cas = climbing ? profile.climbCasKt : profile.descentCasKt;
         if (start.departureFt !== null && climbing && alt < start.departureFt + FLIGHT.initialClimbFt) cas = profile.initialCasKt;

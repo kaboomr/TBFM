@@ -4,8 +4,8 @@ on:
     branches: [main]
   workflow_dispatch:
   schedule:
-    # Refreshes the copy of VATSIM's status file, which browsers cannot read directly.
-    - cron: '23 9 * * *'
+    # New winds every hour, and a fresh copy of VATSIM's status file.
+    - cron: '23 * * * *'
 permissions:
   contents: read
 concurrency:
@@ -13,9 +13,12 @@ concurrency:
   cancel-in-progress: false
 jobs:
   check:
+    # An hourly run changes only the winds. The code was checked when it was pushed.
+    if: github.event_name != 'schedule'
     uses: ./.github/workflows/ci.yml
   build:
     needs: check
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -35,12 +38,32 @@ jobs:
           else
             echo '::warning::VATSIM status file not available. The app will use its built-in address.'
           fi
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: tools/winds/requirements.txt
+      # Winds must never stop a deploy. Without new ones, keep the last published file,
+      # which carries its own time, so the app can warn when it is old.
+      - name: Add NOAA winds
+        env:
+          SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          if pip install -q -r tools/winds/requirements.txt && python tools/winds/build.py winds.tmp; then
+            mv winds.tmp apps/web/dist/winds.bin
+          elif curl -fsS --retry 3 --max-time 30 "$SITE/winds.bin" -o winds.old; then
+            mv winds.old apps/web/dist/winds.bin
+            echo '::warning::New winds not available. Kept the last ones.'
+          else
+            echo '::warning::No winds. The app will say so.'
+          fi
       - uses: actions/upload-pages-artifact@v5
         with:
           path: apps/web/dist
   # A separate job: right after an upload, GitHub may not list the artifact yet.
   deploy:
     needs: build
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
