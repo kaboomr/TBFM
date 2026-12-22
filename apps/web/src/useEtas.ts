@@ -24,7 +24,6 @@ export interface FlightEta {
 export interface Etas {
   byId: Map<string, FlightEta>;
   navError: boolean;
-  navLoading: boolean;
   /** When the wind forecast was made, or null without winds. */
   windRun: Sec | null;
   windLoading: boolean;
@@ -57,7 +56,8 @@ function useRepeating(job: (signal: AbortSignal) => Promise<number | null>): voi
 type Base = Omit<NavData, 'procedures'>;
 
 /** SIDs and STARs come in small files by the first two letters of the airport. */
-function useProcedures(wanted: string): ProcedureShard {
+function useProcedures(wanted: string): { procedures: ProcedureShard; failed: string[] } {
+  const [failed, setFailed] = useState<string[]>([]);
   const [shards, setShards] = useState<Record<string, ProcedureShard>>({});
   const missing = wanted.split(' ').filter((s) => s && !Object.hasOwn(shards, s)).join(' ');
   useEffect(() => {
@@ -77,6 +77,7 @@ function useProcedures(wanted: string): ProcedureShard {
       if (stop.signal.aborted) return;
       const found = Object.fromEntries(got.filter((g) => g !== null));
       if (Object.keys(found).length > 0) setShards((old) => ({ ...old, ...found }));
+      setFailed(missing.split(' ').filter((_, i) => got[i] === null));
       if (got.includes(null)) timer = setTimeout(() => void load(), RETRY_MS);
     };
     let timer = setTimeout(() => void load(), 0);
@@ -85,7 +86,8 @@ function useProcedures(wanted: string): ProcedureShard {
       clearTimeout(timer);
     };
   }, [missing]);
-  return useMemo(() => Object.assign({}, ...Object.values(shards)) as ProcedureShard, [shards]);
+  const procedures = useMemo(() => Object.assign({}, ...Object.values(shards)) as ProcedureShard, [shards]);
+  return { procedures, failed };
 }
 
 export function useEtas(tracker: TrackerState, airport: AirportConfig): Etas {
@@ -129,7 +131,7 @@ export function useEtas(tracker: TrackerState, airport: AirportConfig): Etas {
     .filter((s) => /^[A-Z0-9]{2}$/.test(s))
     .sort()
     .join(' ');
-  const procedures = useProcedures(shardsWanted);
+  const { procedures, failed } = useProcedures(shardsWanted);
 
   /** Parsed routes, kept until the plan or the navigation data changes. */
   const routes = useMemo(() => ({ nav: base && { ...base, procedures }, cache: new Map<string, Route>() }), [base, procedures]);
@@ -163,8 +165,7 @@ export function useEtas(tracker: TrackerState, airport: AirportConfig): Etas {
 
   return {
     byId,
-    navError: navError && !base,
-    navLoading: !Object.hasOwn(procedures, airport.icao) || !base,
+    navError: (navError && !base) || failed.includes(airport.icao.slice(0, 2)),
     windRun: winds.run,
     windLoading,
   };

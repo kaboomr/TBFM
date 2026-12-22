@@ -40,7 +40,7 @@ jobs:
           fi
       - uses: actions/setup-python@v6
         with:
-          python-version: '3.12'
+          python-version: '3.13'
           cache: pip
           cache-dependency-path: tools/winds/requirements.txt
       # Winds must never stop a deploy. Without new ones, keep the last published file,
