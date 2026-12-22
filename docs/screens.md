@@ -46,9 +46,10 @@ The same goes for a flight released from another airport. If several airports ha
 
 - **Release:** drag a waiting flight into a gap. Or pick it and click a green gap. Or select it, use the arrow keys
   (30 s) or Page Up and Page Down (5 minutes), then press Enter. "Undo" takes it back.
-- **Move:** drag a released flight to any gap, earlier or later. It asks first, because the pilot already has a time.
-- **Green** is every gap the picked flight fits. **Yellow with a dashed edge** fits only with a window of 30 s each way
-  instead of 1 minute. That flight then gets the smaller window, and the message says so.
+- **Move:** drag a released flight to any gap, earlier or later. It moves at once if the time fits. Give the pilot the new
+  time. "Undo" puts the old release back.
+- **Green** is every gap the picked flight fits. **Yellow with a dashed edge** fits only with a smaller release window
+  than the one you chose. That flight then gets the smaller window, and the message says so.
 - A time that breaks the spacing is refused, with the reason and the next time that fits.
 - Gaps start 1 minute from now. Taxi time does not hide any, but you are told if a flight may not be ready that soon.
 

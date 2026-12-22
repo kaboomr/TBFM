@@ -1,5 +1,6 @@
 import { trailGap } from './motion.ts';
-import { type FlowPlan, type Neighbour, type Stage, type Window } from './releases.ts';
+import { type Fit, type FlowPlan, type Neighbour, type Stage, type Window } from './releases.ts';
+import type { Range } from './solve.ts';
 import { closures, delayOf, needsHold, type Schedule, type Settings, type Slot } from './schedule.ts';
 import type { FlowRule } from './flows.ts';
 import type { AirportConfig, Sec, Sourced } from './types.ts';
@@ -210,4 +211,19 @@ export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport
     flights: placed,
     pairs: pairs.map((p) => ({ ...p, from: at.get(p.lead.id) ?? 0, to: at.get(p.trail.id) ?? 0 })).sort((a, b) => a.from + a.to - b.from - b.to),
   };
+}
+
+/**
+ * The gaps to draw for a flight: every time it could have, each marked with the widest window that
+ * fits there. `fits` starts with the usual window. No two overlap. Ours.
+ */
+export function gapBands(fits: Fit[]): { window: Window; tight: boolean; from: Sec; to: Sec }[] {
+  const bands: { window: Window; tight: boolean; from: Sec; to: Sec }[] = [];
+  fits.forEach(({ window, ranges }, i) => {
+    let left = ranges;
+    for (const b of bands) left = left.flatMap(([from, to]): Range[] => [[from, Math.min(to, b.from)], [Math.max(from, b.to), to]]);
+    // Under a second is only rounding.
+    bands.push(...left.filter(([from, to]) => to - from >= 1).map(([from, to]) => ({ window, tight: i > 0, from, to })));
+  });
+  return bands.sort((a, b) => a.from - b.from);
 }

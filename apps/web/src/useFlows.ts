@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import {
   airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, fitsFor, flowFlights, issue, lineUp, planReleases, ruleProblems, setRelease, stopAndGo, trackReleases, tryMove,
-  type AirportConfig, type DepartureRow, type Fit, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type MoveTrial, type ReleaseControl, type Route, type StopAndGo, type TrackerState, type Unclear, type Wake, type Window,
+  type AirportConfig, type DepartureRow, type Fit, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type Issued, type MoveTrial, type ReleaseControl, type Route, type StopAndGo, type TrackerState, type Unclear, type Wake, type Window,
 } from '@tbfm/engine';
 import defaults from '../../../config/flows/defaults.json';
 import wake from '../../../config/wake.json';
@@ -96,6 +96,12 @@ function reduce(state: State, action: Action): State {
   }
 }
 
+/** A release as it was given. */
+export interface Given {
+  issued: Issued;
+  landing: Saved['landings'][string] | undefined;
+}
+
 export interface Flows extends Saved {
   plan: FlowPlan | null;
   /** The same with a planned time for everyone who is not ready yet. For showing only. */
@@ -128,6 +134,8 @@ export interface Flows extends Saved {
   stopAndGo: (rule: string, airport: string) => StopAndGo | null;
   give: (row: DepartureRow, at: number, window?: Window) => void;
   cancel: (row: DepartureRow) => void;
+  /** Undo a move: the release exactly as it was, with any landing time it held. */
+  putBack: (id: string, was: Given) => void;
   /** Find a time over the place for an airborne flight. False if there is none. */
   giveAirborne: (row: { id: string; callsign: string }, rule: string) => boolean;
   /** Issued releases to one airport that also hold a landing time. */
@@ -247,6 +255,9 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
       dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, own, now), text: `${row.callsign} released at ${utcSeconds(at)}, window ${windowText(own)}`, ...landing });
     },
     cancel: (row) => dispatch({ type: 'flow', flow: cancelRelease(flow, row.id), text: `${row.callsign} release cancelled` }),
+    putBack: (id, { issued, landing }) => dispatch({
+      type: 'flow', flow: { ...flow, issued: { ...flow.issued, [id]: issued } }, text: `${issued.callsign} put back to its release at ${utcSeconds(issued.at)}`, ...(landing && { landing: { id, ...landing } }),
+    }),
     giveAirborne: (row, rule) => {
       const at = traffic && airborneTime(flow, traffic.flights, context, row.id, rule);
       if (!at) return false;

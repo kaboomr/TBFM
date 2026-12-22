@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { ladderAt, placeText, spread, type DepartureRow, type Fit, type FlowPlan, type FlowRule, type Window } from '@tbfm/engine';
+import { gapBands, ladderAt, placeText, spread, type DepartureRow, type Fit, type FlowPlan, type FlowRule, type Window } from '@tbfm/engine';
 import { delay, utc, utcSeconds, windowText } from './format.ts';
 
 const LABEL_PX = 18;
@@ -67,8 +67,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
   const ticks = Array.from({ length: Math.ceil(minutes / 5) + 1 }, (_, i) => (Math.ceil(now / 300) + i) * 300).filter((t) => t <= end);
 
   const fits = useMemo(() => fitsFor(pickedId), [fitsFor, pickedId]);
-  // The usual window last, so that it is drawn on top of the tighter ones.
-  const bands = active ? fits.flatMap((f, i) => f.ranges.map(([from, to]) => ({ tight: i > 0, from, to: Math.min(to, end) }))).filter((b) => b.to > now && b.from < end).toReversed() : [];
+  const bands = active ? gapBands(fits).filter((b) => b.to > now && b.from < end).map((b) => ({ ...b, to: Math.min(b.to, end) })) : [];
   /** The widest window that a time allows. */
   const windowAt = (t: number): Fit | undefined => fits.find((f) => f.ranges.some(([a, b]) => a <= t && t <= b));
   // The words beside each pair are for the picked flight, or else the next one waiting.
@@ -173,7 +172,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
           {ticks.map((t) => <line key={t} x1="25%" x2="36%" y1={y(t)} y2={y(t)} className="tick" />)}
           {bands.map((b) => (
             <rect
-              key={`${b.tight} ${b.from}`} x="25%" width="42%" y={y(b.to)} height={Math.max(4, y(b.from) - y(b.to))} className={`opening ${b.tight ? 'tight' : ''}`}
+              key={b.from} x="25%" width="42%" y={y(b.to)} height={Math.max(4, y(b.from) - y(b.to))} className={`opening ${b.tight ? 'tight' : ''}`}
               onClick={(e) => { if (active && active.stage !== 'issued') onPlace(active, snap(timeAtY(e.clientY))); }}
             />
           ))}
@@ -195,7 +194,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
           return (
             <button
               key={f.id} type="button" className={`sta ${chosen === f.id ? 'chosen' : ''}`} style={{ top: (groundAt[i] ?? 0) - LABEL_PX / 2 }} {...grips(d, true)}
-              aria-label={`${f.callsign} from ${d.departure}, ${d.holds === 'broken' ? 'released, NO LONGER HOLDS' : 'released'}, wheels up ${utcSeconds(d.release ?? 0)}, crosses ${utcSeconds(f.at)}. Arrow keys move it, Enter confirms`}
+              aria-label={`${f.callsign} from ${d.departure}, ${d.holds === 'broken' ? 'released, NO LONGER HOLDS' : 'released'}, wheels up ${utcSeconds(d.release ?? 0)}, crosses ${utcSeconds(f.at)}. Arrow keys choose a new time, Enter gives it`}
             >
               <svg className="mark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" /></svg>{' '}
               <b>{f.callsign}</b> <small>{d.departure} {utcSeconds(d.release ?? 0)}</small>{d.holds === 'broken' && <em> BROKEN</em>}
@@ -218,7 +217,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
       </div></div>
       <p className="hint legend">
         <span><i className="key opening" />Gap the picked flight fits</span>
-        {tighter[0] && <span><i className="key opening tight" />Fits only with a window of {windowText(tighter[0])}</span>}
+        {tighter[0] && <span><i className="key opening tight" />Fits only with a window of {tighter.map(windowText).join(' or ')}</span>}
       </p>
       <p className="hint">
         {airport === undefined

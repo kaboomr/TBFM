@@ -8,7 +8,7 @@ import { Shell } from './Shell.tsx';
 import { StopGo } from './StopGo.tsx';
 import { StreamTimeline } from './StreamTimeline.tsx';
 import { useNow, type FeedState } from './useFeed.ts';
-import { blankRule, WINDOWS, type Flows, type Preset } from './useFlows.ts';
+import { blankRule, WINDOWS, type Flows, type Given, type Preset } from './useFlows.ts';
 import { logTime } from './useMetering.ts';
 import type { NavState } from './useNav.ts';
 
@@ -38,7 +38,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   /** A move the controller has asked for but not confirmed. Worked out again at each update. */
   const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
   /** The flight just released from the ladder. */
-  const [done, setDone] = useState<{ id: string; callsign: string; at: number; window: Window; until: number } | null>(null);
+  const [done, setDone] = useState<{ id: string; callsign: string; at: number; window: Window; until: number; was: Given | null } | null>(null);
   const { rules, plan, problems, unclear, window, center } = flows;
   const active = rules.filter((r) => r.active);
   const nameOf = (id: string): string => rules.find((r) => r.id === id)?.name ?? '';
@@ -69,24 +69,34 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const { tryMove } = flows;
   const trial = useMemo(() => (asked && running ? tryMove(asked.id, asked.at) : null), [asked, running, tryMove]);
   const moving = departures.find((d) => d.id === asked?.id);
-  /** Putting a waiting flight on the ladder releases it. One already released has told its pilot a time, so moving it is confirmed first. */
+  /** Give a time, and keep what it had before, so that it can be undone. */
+  const give = (d: DepartureRow, row: DepartureRow, at: number, own: Window): void => {
+    const issued = flows.flow.issued[d.id];
+    flows.give(row, at, own);
+    setAsked(null);
+    setDone({ id: d.id, callsign: d.callsign, at, window: own, until: now + 30, was: issued ? { issued, landing: flows.landings[d.id] } : null });
+  };
+  /** Putting a flight in a gap gives it that time at once. Only a time that does not fit asks what to do. */
   const place = (d: DepartureRow, at: number): void => {
-    const found = d.stage === 'issued' ? null : tryMove(d.id, at);
+    if (flows.flow.issued[d.id]?.at === at) return;
+    const found = tryMove(d.id, at);
     if (!found?.exact || !found.row) {
       setDone(null);
       setAsked({ id: d.id, at });
       return;
     }
-    flows.give(found.row, at, found.window);
-    setAsked(null);
-    setOpenId(null);
-    setDone({ id: d.id, callsign: d.callsign, at, window: found.window, until: now + 30 });
+    give(d, found.row, at, found.window);
+    if (d.stage !== 'issued') setOpenId(null);
   };
   const confirmMove = (): void => {
     const to = trial?.row?.release;
-    if (!moving || !trial?.row || to == null) return;
-    flows.give(trial.row, to, trial.window);
-    setAsked(null);
+    if (moving && trial?.row && to != null) give(moving, trial.row, to, trial.window);
+  };
+  const undo = (): void => {
+    const d = departures.find((x) => x.id === done?.id);
+    if (done?.was) flows.putBack(done.id, done.was);
+    else if (d) flows.cancel(d);
+    setDone(null);
   };
   const miles = Math.max(0, ...active.map((r) => r.miles)) || 20;
 
@@ -204,10 +214,10 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
           </div>
         </div>
       )}
-      {done && done.until > now && departures.some((d) => d.id === done.id && d.stage === 'issued') && (
+      {done && done.until > now && departures.some((d) => d.id === done.id && d.stage === 'issued' && d.release === done.at) && (
         <div className="banner ok" role="status">
-          <b>{done.callsign} released: wheels up {utcSeconds(done.at)}, {windowText(done.window)}.</b> Tell the pilot.{' '}
-          <button type="button" onClick={() => { const d = departures.find((x) => x.id === done.id); if (d) flows.cancel(d); setDone(null); }}>Undo</button>
+          <b>{done.callsign} {done.was ? `moved from ${utcSeconds(done.was.issued.at)} to` : 'released:'} wheels up {utcSeconds(done.at)}, {windowText(done.window)}.</b> Tell the pilot{done.was ? ' the new time' : ''}.{' '}
+          <button type="button" onClick={undo}>Undo</button>
         </div>
       )}
       {running && shown && (

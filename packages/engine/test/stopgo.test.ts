@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { checkFlows, emptyFlowState, fitsFor, issue, ladderAt, planReleases, setRelease, stopAndGo, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
+import { checkFlows, emptyFlowState, fitsFor, gapBands, issue, ladderAt, planReleases, setRelease, stopAndGo, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
 import { flowContext, real, rule, T0, toy, WEST } from '../../../tools/sim/flows.ts';
 
 const window = { earlySec: 60, lateSec: 60 };
@@ -192,5 +192,22 @@ describe('the ladder by wheels-up time', () => {
     expect(pairs).toHaveLength(1);
     expect(pairs[0]).toMatchObject({ from: T0 + 1200, lead: { id: 'D' }, trail: { id: 'O' } });
     expect(pairs[0]?.to).toBeCloseTo(T0 + 5400 - travel, 6);
+  });
+});
+
+describe('the gaps drawn on the ladder', () => {
+  const faa = { earlySec: 120, lateSec: 60 };
+  const half = { earlySec: 30, lateSec: 30 };
+  const beside = {};
+  test('all of it is for the usual window if nothing is in the way, however many smaller ones there are', () => {
+    const f = toy({ id: 'D', from: WEST });
+    const fits = fitsFor(emptyFlowState(), [f], flowContext([rule()], T0, { window: faa }), 'D', [faa, window, half]);
+    expect(gapBands(fits)).toEqual([{ window: faa, tight: false, from: T0 + 60, to: Infinity }]);
+  });
+  test('smaller windows only get the edges, and none overlap', () => {
+    const bands = gapBands([{ window: faa, ranges: [[300, 400]], beside }, { window, ranges: [[250, 420]], beside }, { window: half, ranges: [[200, 450], [600, 610]], beside }]);
+    expect(bands.map((b) => [b.from, b.to, b.tight, b.window.earlySec])).toEqual([
+      [200, 250, true, 30], [250, 300, true, 60], [300, 400, false, 120], [400, 420, true, 60], [420, 450, true, 30], [600, 610, true, 30],
+    ]);
   });
 });
