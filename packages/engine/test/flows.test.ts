@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { inCenter, matchRule, parseRoute, ruleProblems, type FlightPlan, type FlowPlace, type FlowRule, type FlowSubject, type MatchResult } from '../src/index.ts';
+import { directionsKnown, EMPTY_TRACKER, inCenter, matchRule, parseRoute, ruleProblems, type FlightPlan, type FlowPlace, type FlowRule, type FlowSubject, type MatchResult } from '../src/index.ts';
 import { DEPARTURES, NAV, OVER, realPath, rule } from '../../../tools/sim/flows.ts';
 
 const subject = (departure: string, route: string, over: Partial<FlowSubject> & { arrival?: string; type?: string } = {}): FlowSubject => {
@@ -53,6 +53,23 @@ describe('which flights a rule covers', () => {
     expect(test1({}, odd)).toMatch(/unclear: .*not fully understood/);
     expect(test1({}, { ...ATL, motion: null })).toMatch(/^unclear/);
   });
+  test('an airborne flight that seems to skip the fix is listed until it is past it', () => {
+    const { motion, plan } = IAH;
+    if (!motion) throw new Error('no path');
+    const from = (name: string): FlowSubject => {
+      const [start, next] = [motion.names.indexOf('BESTT') - 1, motion.names.indexOf(name)];
+      const cut = <T,>(list: T[]): T[] => [...list.slice(start, start + 1), ...list.slice(next)];
+      return { ...IAH, plan, airborne: true, motion: { nm: cut(motion.nm), at: cut(motion.at), time: cut(motion.time), kt: cut(motion.kt), ft: cut(motion.ft), names: cut(motion.names) } };
+    };
+    // As if cleared straight to JONZE from before BESTT. Its path no longer passes CNTLR.
+    const direct = from('JONZE');
+    expect(test1({ place: { kind: 'fix', fix: 'BESTT' } }, direct)).toMatch(/route has|passes/);
+    const early = { ...direct, motion: { ...(direct.motion ?? motion), at: [{ lat: 34.3, lon: -88.3 }, ...(direct.motion?.at.slice(1) ?? [])] } };
+    expect(test1({}, early)).toBe('unclear: Filed over CNTLR, but it is heading for JONZE');
+    expect(test1({ place: { kind: 'boundary', leaving: 'ZME', entering: 'ZTL' } }, early)).not.toBe('no');
+    const past = { ...early, motion: { ...early.motion, at: [{ lat: 34.6, lon: -82.6 }, ...early.motion.at.slice(1)] } };
+    expect(test1({}, past)).not.toContain('Filed over');
+  });
   test('a line, and a boundary between centers', () => {
     const line: FlowPlace = { kind: 'line', from: '3600N08400W', to: '3200N08100W' };
     expect(ruleProblems(rule({ place: line }), NAV)).toEqual([]);
@@ -84,4 +101,12 @@ describe('which flights a rule covers', () => {
     expect(ruleProblems(rule({ destinations: ['constructor'] }), NAV)).toHaveLength(1);
     expect(matchRule(rule({ centers: ['toString'] }), { ...ATL, plan }, NAV)).toBeNull();
   });
+});
+
+test('no times are given until most flights have been seen twice', () => {
+  const track = (trackDeg: number | null, groundspeedKt = 450) => ({ trackDeg, lostAt: null, report: { groundspeedKt } });
+  const known = (...tracks: ReturnType<typeof track>[]): boolean => directionsKnown({ ...EMPTY_TRACKER, tracks: Object.fromEntries(tracks.entries()) } as unknown as typeof EMPTY_TRACKER);
+  expect(known(track(null), track(null))).toBe(false);
+  expect(known(track(null), track(90), track(180))).toBe(true);
+  expect(known(track(null, 0), track(90))).toBe(true);
 });

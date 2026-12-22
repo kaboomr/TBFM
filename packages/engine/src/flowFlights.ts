@@ -125,5 +125,15 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
   return { flights, unclear };
 }
 
+/**
+ * False until most flights in the air have been seen twice, so that we know which way they are
+ * going. Before that an overflight can seem to miss the place, and leave a gap that is not there.
+ * Ours. True again about 15 s after opening the page or waking the computer.
+ */
+export function directionsKnown(tracker: TrackerState): boolean {
+  const flying = Object.values(tracker.tracks).filter((t) => t.lostAt === null && t.report.groundspeedKt >= TRACKING.flyingKt);
+  return flying.filter((t) => t.trackDeg !== null).length * 2 >= flying.length;
+}
+
 /** Rolling this fast on the ground counts as taxiing. Ours. */
 const MOVING_KT = 5;

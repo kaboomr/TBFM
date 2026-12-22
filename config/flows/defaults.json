@@ -1,0 +1,15 @@
+{
+  "taxiMin": { "value": 10, "label": "ASSUMPTION", "source": "Ours, a guess for every airport. Replace with measured taxi times" },
+  "extraSec": { "value": 20, "label": "ASSUMPTION", "source": "Provisional, the same as for arrivals. Revisit when ETA errors are measured" },
+  "pastNm": { "value": 50, "label": "ASSUMPTION", "source": "Ours. How far past the place a faster follower must still be spaced" },
+  "windows": {
+    "label": "ASSUMPTION",
+    "source": "1 minute each way is ours and provisional. 2 minutes early to 1 late is the FAA window, JO 7110.65BB para 11-1-2",
+    "options": [
+      { "name": "30 s early to 30 s late", "earlySec": 30, "lateSec": 30 },
+      { "name": "1 min early to 1 min late", "earlySec": 60, "lateSec": 60 },
+      { "name": "2 min early to 1 min late (FAA)", "earlySec": 120, "lateSec": 60 }
+    ],
+    "start": 1
+  }
+}

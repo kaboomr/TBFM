@@ -1,0 +1,8 @@
+{
+  "note": "Examples for Atlanta Center. Ours, made up for practice. They are not copied from any real or VATSIM restriction. Edit them before use",
+  "rules": [
+    { "name": "Charlotte from the west", "destinations": ["KCLT"], "centers": ["ZTL"], "centerUse": "either", "place": { "kind": "fix", "fix": "CNTLR" }, "miles": 20 },
+    { "name": "Dallas out of Atlanta Center", "destinations": ["KDFW"], "centers": ["ZTL"], "centerUse": "either", "place": { "kind": "boundary", "leaving": "ZTL", "entering": "ZME" }, "miles": 15 },
+    { "name": "Orlando out of Atlanta Center", "destinations": ["KMCO"], "centers": ["ZTL"], "centerUse": "either", "place": { "kind": "boundary", "leaving": "ZTL", "entering": "ZJX" }, "miles": 15 }
+  ]
+}

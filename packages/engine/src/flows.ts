@@ -239,36 +239,20 @@ export function matchRule(rule: FlowRule, f: FlowSubject, nav: NavData): MatchRe
   }
   if (!motion || motion.at.length < 2) return { unclear: route.notes.join('. ') || 'No predicted path' };
 
-  let nm: number | null;
-  const { place } = rule;
-  if (place.kind === 'fix') {
-    const named = motion.names.lastIndexOf(place.fix);
-    if (named >= 0) {
-      nm = motion.nm[named] ?? 0;
-      why.push(`route has ${place.fix}`);
-    } else {
-      const position = pointNamed(place.fix, nav, motion.at.at(-1) ?? { lat: 0, lon: 0 });
-      const near = position && nearestOn(motion, position, FLOW.overNm);
-      // Nearest at the very start means it is behind, or it began beside the fix.
-      nm = near && near.nm > 0 ? near.nm : null;
-      if (near) why.push(`passes ${near.offNm.toFixed(1)} nm from ${place.fix}`);
-    }
-  } else if (place.kind === 'line') {
-    const end = motion.at.at(-1) ?? { lat: 0, lon: 0 };
-    const [a, b] = [pointNamed(place.from, nav, end), pointNamed(place.to, nav, end)];
-    nm = a && b ? crossesLine(motion, a, b) : null;
-    if (nm !== null) why.push(`crosses the line ${placeName(place)}`);
-  } else {
-    nm = crossesBoundary(motion, place.leaving, place.entering, nav);
-    if (nm !== null) why.push(`goes from ${place.leaving} into ${place.entering}`);
+  const found = reaches(rule.place, motion, nav);
+  if (!found) {
+    const filed = f.airborne && filedAhead(f);
+    if (filed && reaches(rule.place, filed, nav)) return { unclear: `Filed over ${placeName(rule.place)}, but it is heading for ${motion.names.find((n) => n !== '') ?? 'its destination'}` };
+    return nearPlace(rule, f, nav, route.complete ? null : `Route not fully understood: ${route.notes.join('. ')}`);
   }
-  if (nm === null) return nearPlace(rule, f, nav, route.complete ? null : `Route not fully understood: ${route.notes.join('. ')}`);
+  const { nm } = found;
+  why.push(found.why);
 
   const at = timeAt(motion, nm);
   const ft = altitudeAt(motion, nm);
   if ((rule.from !== null && at < rule.from) || (rule.to !== null && at >= rule.to)) return null;
   if ((rule.lowestFt !== null && ft < rule.lowestFt) || (rule.highestFt !== null && ft > rule.highestFt)) return null;
-  const i = Math.max(0, motion.nm.findLastIndex((x) => x <= (nm ?? 0)));
+  const i = Math.max(0, motion.nm.findLastIndex((x) => x <= nm));
   const [p, q] = [motion.at[i], motion.at[i + 1] ?? motion.at[i]];
   if (!p || !q) return null;
   return {
@@ -279,6 +263,55 @@ export function matchRule(rule: FlowRule, f: FlowSubject, nav: NavData): MatchRe
       exempt: rule.exempt.includes(f.callsign), why,
     },
   };
+}
+
+/** Where a path reaches the place, in miles along it, and why we say so. */
+function reaches(place: FlowPlace, m: Motion, nav: NavData): { nm: number; why: string } | null {
+  const end = m.at.at(-1) ?? { lat: 0, lon: 0 };
+  if (place.kind === 'fix') {
+    const named = m.names.lastIndexOf(place.fix);
+    if (named >= 0) return { nm: m.nm[named] ?? 0, why: `route has ${place.fix}` };
+    const position = pointNamed(place.fix, nav, end);
+    const near = position && nearestOn(m, position, FLOW.overNm);
+    // Nearest at the very start means it is behind, or it began beside the fix.
+    return near && near.nm > 0 ? { nm: near.nm, why: `passes ${near.offNm.toFixed(1)} nm from ${place.fix}` } : null;
+  }
+  if (place.kind === 'line') {
+    const [a, b] = [pointNamed(place.from, nav, end), pointNamed(place.to, nav, end)];
+    const nm = a && b ? crossesLine(m, a, b) : null;
+    return nm === null ? null : { nm, why: `crosses the line ${placeName(place)}` };
+  }
+  const nm = crossesBoundary(m, place.leaving, place.entering, nav);
+  return nm === null ? null : { nm, why: `goes from ${place.leaving} into ${place.entering}` };
+}
+
+/**
+ * The filed route still ahead of an airborne flight, at one height and without times. The
+ * predicted path leaves points out when a flight heads straight for a later one. That is a
+ * guess, so a flight must not vanish from a flow because of it. VATSIM approximation: a
+ * point is ahead if it is nearer the destination than the flight is.
+ */
+function filedAhead(f: FlowSubject): Motion | null {
+  const [start, ft] = [f.motion?.at[0], f.motion?.ft[0] ?? 0];
+  const goal = f.route.points.at(-1)?.position;
+  if (!start || !goal) return null;
+  const left = distanceNm(start, goal);
+  const m: Motion = { nm: [0], at: [start], time: [0], kt: [0], ft: [ft], names: [''] };
+  for (const p of f.route.points) {
+    if (distanceNm(p.position, goal) >= left) continue;
+    const from = m.at.at(-1) ?? start;
+    const leg = distanceNm(from, p.position);
+    const course = bearingDeg(from, p.position);
+    const steps = Math.max(1, Math.ceil(leg / 10));
+    const before = m.nm.at(-1) ?? 0;
+    for (let i = 1; i <= steps; i++) {
+      m.nm.push(before + (leg * i) / steps);
+      m.at.push(i === steps ? p.position : destination(from, course, (leg * i) / steps));
+      m.names.push(i === steps ? p.name : '');
+      for (const [list, value] of [[m.time, 0], [m.kt, 0], [m.ft, ft]] as const) list.push(value);
+    }
+  }
+  return m;
 }
 
 /** A flight that does not match, but might if its route were clearer. */

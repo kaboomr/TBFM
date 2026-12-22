@@ -151,6 +151,7 @@ export interface DepartureRow {
   holds: 'yes' | 'tight' | 'broken';
   /** A better time for an issued or missed flight. A controller must accept it. */
   offer: Sec | null;
+  offerLanding: { runway: string; at: Sec } | null;
   missedAt: Sec | null;
   /** Takeoff times that fit, earliest first. */
   openings: Range[];
@@ -378,6 +379,8 @@ interface Outcome extends Omit<DepartureRow, 'crossings' | 'openings'> {
   openings: Range[];
 }
 
+const landingOf = (fit: ArrivalFit | undefined): DepartureRow['landing'] => (fit ? { runway: fit.option.runway, at: fit.times.at(-1) ?? 0 } : null);
+
 /** The two nearest flights in the stream of one rule. */
 function neighbours(planner: Planner, me: Placed, rule: FlowRule, match: FlowMatch): { ahead: Neighbour | null; behind: Neighbour | null } {
   const mine = timeAt(me.motion, match.nm);
@@ -518,8 +521,8 @@ export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowConte
       stage: w.ready ? (w.exempt ? 'exempt' : 'ready') : 'notReady',
       earliest: w.from, release: found?.at ?? null,
       why: found && found.at > w.from && found.why ? [found.why.rule, planner.placed.find((p) => p.flight.id === other)?.flight.callsign ?? other].filter(Boolean).join(' ') : null,
-      safe: null, holds: 'yes', offer: null, missedAt: state.missed[f.id] ?? null, openings: found?.openings ?? [],
-      landing: landing ? { runway: landing.option.runway, at: landing.times.at(-1) ?? 0 } : null,
+      safe: null, holds: 'yes', offer: null, offerLanding: null, missedAt: state.missed[f.id] ?? null, openings: found?.openings ?? [],
+      landing: landingOf(landing),
       problems: found ? [] : ['No time can be found that keeps every rule'],
       placed: found?.placed ?? null,
     });
@@ -578,7 +581,7 @@ function recheck(planner: Planner, p: Placed): Outcome {
   const end = slot?.stops.at(-1);
   return {
     id: f.id, callsign: f.callsign, departure: f.departure, arrival: f.arrival, stage: 'issued', earliest: issued?.at ?? at, release: issued?.at ?? at,
-    window: { earlySec: issued?.earlySec ?? 0, lateSec: issued?.lateSec ?? 0 }, why: null, safe, holds, offer: better, missedAt: null, openings: [],
+    window: { earlySec: issued?.earlySec ?? 0, lateSec: issued?.lateSec ?? 0 }, why: null, safe, holds, offer: better, offerLanding: better === null ? null : landingOf(found?.arrival?.fit), missedAt: null, openings: [],
     landing: slot && end ? { runway: slot.runway, at: end.sta } : null, problems, placed: p,
   };
 }

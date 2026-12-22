@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useMemo, useReducer } from 'react';
+import {
+  airborneTime, cancelRelease, checkFlows, directionsKnown, emptyFlowState, flowFlights, issue, planReleases, ruleProblems, setRelease, trackReleases,
+  type AirportConfig, type DepartureRow, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type ReleaseControl, type Route, type TrackerState, type Unclear, type Wake, type Window,
+} from '@tbfm/engine';
+import defaults from '../../../config/flows/defaults.json';
+import examples from '../../../config/flows/ZTL.json';
+import wake from '../../../config/wake.json';
+import { utcSeconds } from './format.ts';
+import { PERFORMANCE } from './useEtas.ts';
+import type { Kept, LogEntry, Reserved } from './useMetering.ts';
+import type { NavState } from './useNav.ts';
+
+export const WINDOWS = defaults.windows.options;
+const KEY = 'tbfm-flows';
+/** Releases saved longer ago than this are thrown away. Rules and settings are kept. Ours, as for arrivals. */
+const KEEP_SEC = 5 * 60;
+
+export const blankRule = (id: string): FlowRule => ({
+  id, name: '', active: false, destinations: [], centers: ['ZTL'], centerUse: 'either', place: { kind: 'fix', fix: '' }, miles: 20, streams: 'one', bandsFt: [],
+  departures: [], lowestFt: null, highestFt: null, types: [], from: null, to: null, extraSec: defaults.extraSec.value, pastNm: defaults.pastNm.value,
+  exempt: [], reason: '', requestedBy: '', providedBy: '',
+});
+
+interface Saved {
+  rules: FlowRule[];
+  window: Window;
+  taxiMin: Record<string, number>;
+  /** Airports whose arrival metering a flow must also meet. */
+  metered: string[];
+  flow: FlowState;
+  /** Landing times held for issued releases. */
+  landings: Record<string, { at: number; runway: string; release: number }>;
+  log: LogEntry[];
+}
+
+interface State extends Saved {
+  at: number;
+}
+
+type Action =
+  | { type: 'update'; flights: FlowFlight[]; now: number }
+  | { type: 'set'; change: Partial<Pick<Saved, 'rules' | 'window' | 'taxiMin' | 'metered'>>; text: string }
+  | { type: 'flow'; flow: FlowState; text: string; landing?: { id: string; at: number; runway: string; release: number } };
+
+function start(): State {
+  const fresh: State = {
+    at: 0, window: WINDOWS[defaults.windows.start] ?? { earlySec: 60, lateSec: 60 }, taxiMin: { default: defaults.taxiMin.value }, metered: [], flow: emptyFlowState(), landings: {}, log: [],
+    rules: (examples.rules as Partial<FlowRule>[]).map((r, i) => ({ ...blankRule(`example-${i + 1}`), ...r })),
+  };
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Saved & { version: number; at: number }) | null;
+    if (saved?.version !== 1) return fresh;
+    const recent = Date.now() / 1000 - saved.at < KEEP_SEC;
+    return { ...fresh, rules: saved.rules, window: saved.window, taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow: saved.flow, landings: saved.landings, log: saved.log }) };
+  } catch {
+    return fresh;
+  }
+}
+
+function reduce(state: State, action: Action): State {
+  switch (action.type) {
+    case 'update': {
+      const flow = trackReleases(state.flow, action.flights, action.now);
+      const lost = Object.keys(state.flow.missed).length < Object.keys(flow.missed).length
+        ? action.flights.filter((f) => flow.missed[f.id] !== undefined && state.flow.missed[f.id] === undefined).map((f) => ({ at: action.now, text: `${f.callsign} missed its release. The slot is free` }))
+        : [];
+      return { ...state, at: action.now, flow, log: [...lost, ...state.log] };
+    }
+    case 'set': return { ...state, ...action.change, log: [{ at: state.at, text: action.text }, ...state.log] };
+    case 'flow': {
+      const { landing } = action;
+      return { ...state, flow: action.flow, log: [{ at: state.at, text: action.text }, ...state.log], landings: landing ? { ...state.landings, [landing.id]: landing } : state.landings };
+    }
+  }
+}
+
+export interface Flows extends Saved {
+  plan: FlowPlan | null;
+  unclear: Unclear[];
+  /** False just after the page opens, until flights have been seen twice. No times are given before that. */
+  settled: boolean;
+  problems: FlowProblem[];
+  /** Flights a rule would cover, before it is switched on. */
+  preview: (rule: FlowRule) => { traffic: FlowTraffic; problems: string[] } | null;
+  setRules: (rules: FlowRule[], text: string) => void;
+  setWindow: (window: Window, text: string) => void;
+  setTaxi: (taxiMin: Record<string, number>, text: string) => void;
+  setMetered: (metered: string[], text: string) => void;
+  control: (row: { id: string; callsign: string }, change: { [K in keyof ReleaseControl]?: ReleaseControl[K] | undefined }, text: string) => void;
+  give: (row: DepartureRow, at: number) => void;
+  cancel: (row: DepartureRow) => void;
+  /** Find a time over the place for an airborne flight. False if there is none. */
+  giveAirborne: (row: { id: string; callsign: string }, rule: string) => boolean;
+  /** Issued releases to one airport that also hold a landing time. */
+  reserved: Record<string, Reserved[]>;
+}
+
+export type FlowStore = [State, (action: Action) => void];
+export const useFlowStore = (): FlowStore => useReducer(reduce, undefined, start);
+
+/** Flow rules and releases. Runs whichever page is open, so that a release is never left unwatched. */
+export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { nav, winds }: NavState, kept: Record<string, Kept>, airports: AirportConfig[]): Flows {
+  const { rules, flow, window, taxiMin, metered, landings } = state;
+  const now = tracker.publishedAt;
+  const settled = useMemo(() => directionsKnown(tracker), [tracker]);
+  const ready = nav !== null && now > 0 && settled;
+  const routes = useMemo(() => ({ nav, cache: new Map<string, Route>() }), [nav]);
+
+  /** What the flight predictions need from the arrival side. Not the schedule, which changes more often. */
+  const landingSetup = metered.map((icao) => {
+    const m = kept[icao]?.metering;
+    return m ? `${icao} ${m.settings.landings.map((l) => l.id).join(',')} ${Object.keys(m.context.network.points).length}` : '';
+  }).join(';');
+  const arrivalInputs = useMemo(() => {
+    if (!nav) return {};
+    return Object.fromEntries(metered.flatMap((icao) => {
+      const airport = airports.find((a) => a.icao === icao);
+      const m = kept[icao]?.metering;
+      if (!airport || !m || m.schedule.at === 0 || !Object.hasOwn(nav.procedures, icao)) return [];
+      const active = m.settings.landings.flatMap((l) => airport.landings.filter((x) => x.id === l.id));
+      return [[icao, { landings: active, match: { airport, network: m.context.network, nav, performance: PERFORMANCE, weather: winds, now } }]];
+    }));
+  }, [nav, winds, now, metered, landingSetup, airports]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const issuedIds = Object.keys(flow.issued).sort().join(' ');
+  const trafficFor = useCallback((use: FlowRule[], keep: Set<string>): FlowTraffic | null => {
+    if (!nav || !now) return null;
+    // Without its procedures a route would be read wrongly.
+    const loaded = use.filter((r) => ruleProblems(r, nav).length === 0 && r.destinations.every((d) => Object.hasOwn(nav.procedures, d) || !d.startsWith('K')));
+    return flowFlights({ tracker, rules: loaded, nav, performance: PERFORMANCE, weather: winds, taxiMin, arrivals: arrivalInputs, keep, routes: routes.cache, now });
+  }, [nav, now, tracker, winds, taxiMin, arrivalInputs, routes]);
+  const active = useMemo(() => rules.filter((r) => r.active), [rules]);
+  const traffic = useMemo(() => trafficFor(active, new Set(issuedIds.split(' ').filter(Boolean))), [trafficFor, active, issuedIds]);
+
+  useEffect(() => {
+    if (traffic) dispatch({ type: 'update', flights: traffic.flights, now });
+  }, [traffic, now, dispatch]);
+
+  const context = useMemo((): FlowContext => ({
+    rules: active, wake: wake as unknown as Wake, window, taxiMin, now,
+    arrivals: Object.fromEntries(metered.flatMap((icao) => {
+      const m = kept[icao]?.metering;
+      return m && m.schedule.at > 0 ? [[icao, { schedule: m.schedule, context: m.context }]] : [];
+    })),
+  }), [active, window, taxiMin, now, metered, kept]);
+  const plan = useMemo(() => (ready && traffic ? planReleases(flow, traffic.flights, context) : null), [ready, traffic, flow, context]);
+  const problems = useMemo(() => (plan && traffic ? checkFlows(plan, flow, traffic.flights, context) : []), [plan, traffic, flow, context]);
+
+  useEffect(() => {
+    try {
+      const { at, log, ...rest } = state;
+      localStorage.setItem(KEY, JSON.stringify({ version: 1, at, ...rest, log: log.slice(0, 50) }));
+    } catch {
+      // Full or blocked storage only means a reload starts again.
+    }
+  }, [state]);
+
+  const reserved = useMemo(() => {
+    const out: Record<string, Reserved[]> = {};
+    for (const [id, r] of Object.entries(flow.issued)) {
+      const landing = landings[id];
+      const plan = tracker.tracks[id]?.report.plan;
+      if (!landing || landing.release !== r.at || !plan || r.tookOffAt !== undefined) continue;
+      (out[plan.arrival] ??= []).push({ id, callsign: r.callsign, plan, release: r.at, landAt: landing.at, runway: landing.runway });
+    }
+    return out;
+  }, [flow.issued, landings, tracker]);
+
+  return {
+    ...state, plan, problems, settled, reserved, unclear: traffic?.unclear ?? [],
+    preview: (rule) => {
+      if (!nav) return null;
+      const wrong = ruleProblems(rule, nav);
+      const found = wrong.length === 0 ? trafficFor([{ ...rule, active: true }], new Set()) : null;
+      return { traffic: found ?? { flights: [], unclear: [] }, problems: wrong };
+    },
+    setRules: (next, text) => dispatch({ type: 'set', change: { rules: next }, text }),
+    setWindow: (next, text) => dispatch({ type: 'set', change: { window: next }, text }),
+    setTaxi: (next, text) => dispatch({ type: 'set', change: { taxiMin: next }, text }),
+    setMetered: (next, text) => dispatch({ type: 'set', change: { metered: next }, text }),
+    control: (row, change, text) => dispatch({ type: 'flow', flow: setRelease(flow, row.id, change), text: `${row.callsign} ${text}` }),
+    give: (row, at) => {
+      const held = at === row.offer ? row.offerLanding : row.landing;
+      const landing = held ? { landing: { id: row.id, release: at, ...held } } : {};
+      dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, window, now), text: `${row.callsign} released at ${utcSeconds(at)}`, ...landing });
+    },
+    cancel: (row) => dispatch({ type: 'flow', flow: cancelRelease(flow, row.id), text: `${row.callsign} release cancelled` }),
+    giveAirborne: (row, rule) => {
+      const at = traffic && airborneTime(flow, traffic.flights, context, row.id, rule);
+      if (!at) return false;
+      dispatch({ type: 'flow', flow: setRelease(flow, row.id, { sta: { rule, at } }), text: `${row.callsign} given ${utcSeconds(at)} over the place` });
+      return true;
+    },
+  };
+}
