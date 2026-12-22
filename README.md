@@ -91,6 +91,7 @@ and STAR limits are from the FAA
 [NASR subscription](https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/)
 and [CIFP](https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/cifp/download/),
 which carries error notices for its users. Winds are from
-[NOAA RAP](https://registry.opendata.aws/noaa-rap/). Aircraft approach speeds are from the FAA
+[NOAA RAP](https://registry.opendata.aws/noaa-rap/). Magnetic variation is from the
+[World Magnetic Model 2025](https://www.ncei.noaa.gov/products/world-magnetic-model) and the NASR. Aircraft approach speeds are from the FAA
 aircraft characteristics database.
 The code is under the [MIT licence](LICENSE).

@@ -14,6 +14,11 @@ export const JOIN = {
   onRouteNm: 5,
   /** Pointing this close to a later fix counts as cleared direct to it. */
   directDeg: 4,
+  /**
+   * A flight this close to the start of a direct, or to the line from there, is flying it. A VOR's
+   * radials can be 8 degrees from today's magnetic north, which is 20 nm at 150 nm out.
+   */
+  clearedNm: 20,
   /** Never assume a turn sharper than this. */
   sharpestTurnDeg: 110,
   /** Forecasts made longer ago than this are flagged. */
@@ -80,6 +85,12 @@ export function remainingRoute(
     const { nm, bearing } = offLeg(position, a.position, b.position);
     if (nm < nearestNm) [nearestLeg, nearestNm] = [i, nm];
     if (nm <= joinedNm && (trackDeg === null || turn(bearing, trackDeg) < 90)) [joined, joinedNm] = [i, nm];
+  }
+  // Cleared direct from about here: from where it really is to the next point.
+  const cleared = points.findIndex((p) => p.cleared);
+  const from = points[cleared];
+  if (from && nearestNm <= JOIN.clearedNm && (nearestLeg === cleared || (nearestLeg === cleared - 1 && distanceNm(position, from.position) <= JOIN.clearedNm))) {
+    return { ahead: points.slice(cleared + 1), reason: null };
   }
   if (joined >= 0) return { ahead: points.slice(joined + 1), reason: null };
 

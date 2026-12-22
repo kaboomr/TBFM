@@ -13,6 +13,7 @@ flight still on the ground, starting at wheels-up, never at the gate.
 1. **Route** (`route.ts`). SID, airways, fixes, lat/lon points and STAR are turned into a
    list of points, using FAA NASR data. STAR altitude and speed limits come from the FAA
    CIFP. What cannot be read is skipped and listed as a reason for low confidence.
+   A route that changes in flight is read again at the next update. See "After a direct" below.
 2. **Where on the route** (`predict.ts`). Within 5 nm of a leg and flying along it: on
    route. Pointing within 4 degrees of a later fix: taken as cleared direct. Otherwise it
    rejoins ahead, marked "Off route".
@@ -28,6 +29,25 @@ flight still on the ground, starting at wheels-up, never at the gate.
    the wind here, and kept to the start of descent. In climb and descent the difference
    from the model fades over about 10 minutes. It is not used below 10,000 ft in the climb,
    where the speed is still building.
+
+## After a direct
+
+When a controller clears a flight direct, its route becomes where it was at that moment, then the waypoint. The place is
+written as fix, radial and distance: `MCN032120` is 120 nm from MCN on the 032 radial.
+
+- **Format.** Two to five characters for the fix, three for the bearing in degrees **magnetic**, three for nautical miles (FAA
+  JO 7110.10, chapter 6 section 2).
+- **Magnetic to true** (`magnetic.ts`). A VOR uses the variation the FAA publishes for it, which is how its radials are set and can
+  be several degrees from today's. Any other fix uses the World Magnetic Model 2025 (NOAA), which matches NOAA's own test values.
+  Using the published value for a VOR is our reading, and it has not been checked against a live flight yet. The two can differ by up to
+  8 degrees in the Southeast, so the app does not depend on it:
+- **The flight's own position is used, not the written one.** Within 20 nm of the start of a direct, or of the line from there, the path
+  runs from where the flight really is to the next waypoint. The 20 nm is ours.
+- **When it counts.** At the next update, about 15 s after VATSIM shows the new route. Other ETA jumps over 60 s must still last two updates.
+- **Arrivals already frozen** keep their landing time if they can still make it, marked "Route changed, landing time kept" when the
+  places they cross change.
+- **A flight seen only once** has no known direction yet, so its times are a first guess and are never frozen.
+- If a flight is sent direct but its flight plan is not changed, the app can only guess from where it is pointing.
 
 ## What is approximate
 

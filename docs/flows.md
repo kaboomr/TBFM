@@ -75,6 +75,12 @@ the miles must hold everywhere two flights share a route. Decided by the user on
 The same rule is used for green gaps, stop and go, the next available release, moves and warnings. The separate check
 measures it another way. The miles shown beside each pair are those at the place.
 
+## When a route changes
+
+A new route, such as after a direct ([eta.md](eta.md#after-a-direct)), is used at the next update. The flight's crossing time moves, and so do the
+green gaps, stop and go and the suggested times. A flight whose new route misses the place leaves the flow, or is listed under
+"Might be in a flow" if it passes nearby. Issued releases never move by themselves: one that no longer fits is marked.
+
 ## After a release is issued
 
 - The time never changes on its own.

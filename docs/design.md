@@ -216,7 +216,7 @@ along the whole route that two flights share, not only at the flow fix. See [flo
 | Exact earliest time | `solve.ts` | The method. Wong's push and recheck gives the same times in 1,500 random cases |
 | Order, freezes, runways | `schedule.ts` | See the choices in section 14 |
 | Final check | `check.ts` | Shares no code with the scheduler |
-| ETA smoothing | `smooth.ts` | An update moves an ETA by 30% of the change. A jump over 60 s must last two updates |
+| ETA smoothing | `smooth.ts` | An update moves an ETA by 30% of the change. A jump over 60 s must last two updates, unless the route in the flight plan changed |
 
 The app gives no time to a flight more than 3 hours out. For arrivals, the scheduler never plans one
 flight to pass another on a leg they share, or at a fix, unless a controller asks.

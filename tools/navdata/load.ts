@@ -11,6 +11,7 @@ export function loadNav(): NavData {
   return {
     effective,
     points: json(NAV, 'points.json') as NavData['points'],
+    variation: json(NAV, 'variation.json') as NonNullable<NavData['variation']>,
     airways: json(NAV, 'airways.json') as NavData['airways'],
     centers: json(NAV, 'centers.json') as NonNullable<NavData['centers']>,
     airports: json(NAV, 'airports.json') as NavData['airports'],

@@ -1,4 +1,5 @@
-import { bearingDeg, distanceNm } from './geo.ts';
+import { bearingDeg, destination, distanceNm } from './geo.ts';
+import { magneticVariation } from './magnetic.ts';
 import { airportPosition, type Limit, type NavData, type Procedure } from './navdata.ts';
 import type { FlightPlan, LatLon } from './types.ts';
 
@@ -7,6 +8,8 @@ export interface RoutePoint {
   position: LatLon;
   /** STAR limit, if any. */
   limit?: Limit;
+  /** Where the flight was when it was cleared direct to the next point. */
+  cleared?: boolean;
 }
 
 export interface Route {
@@ -65,6 +68,43 @@ export function parseLatLon(token: string): LatLon | null {
   return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null;
 }
 
+export interface FixRadial {
+  fix: string;
+  /** Magnetic bearing from the fix. */
+  radialDeg: number;
+  nm: number;
+}
+
+/**
+ * Fix, radial and distance, such as MCN032120: 120 nm from MCN on the 032 radial. When a
+ * controller clears a flight direct, its route is changed to start at such a place, which is where
+ * it was then. FAA JO 7110.10, chapter 6 section 2: two to five characters for the fix, three
+ * for the azimuth in degrees magnetic, three for the distance in nautical miles.
+ */
+export function parseFixRadial(token: string): FixRadial | null {
+  const m = /^([A-Z]{2,5})(\d{3})(\d{3})$/.exec(token);
+  const radialDeg = Number(m?.[2]);
+  return m && radialDeg <= 360 ? { fix: m[1] ?? '', radialDeg, nm: Number(m[3]) } : null;
+}
+
+/**
+ * Every place it can mean, since one name can be used twice. A VOR's radials follow the variation
+ * it was set to, which the FAA publishes. Anything else has none, so today's variation there is used.
+ */
+function radialPlaces({ fix, radialDeg, nm }: FixRadial, nav: NavData): number[] {
+  const airport = airportPosition(nav, fix);
+  const list = Object.hasOwn(nav.points, fix) ? nav.points[fix] : airport && [airport.lat, airport.lon];
+  const set = nav.variation && Object.hasOwn(nav.variation, fix) ? nav.variation[fix] : undefined;
+  const year = Number(nav.effective.slice(0, 4)) + (Number(nav.effective.slice(5, 7)) - 1) / 12;
+  const out: number[] = [];
+  for (let i = 0; list && i + 1 < list.length; i += 2) {
+    const from = { lat: list[i] ?? 0, lon: list[i + 1] ?? 0 };
+    const p = destination(from, radialDeg + (set?.[i / 2] ?? magneticVariation(from, year)), nm);
+    out.push(p.lat, p.lon);
+  }
+  return out;
+}
+
 function nearest(list: number[] | undefined, to: LatLon): LatLon | null {
   let best: LatLon | null = null;
   let bestNm = Infinity;
@@ -79,6 +119,7 @@ function nearest(list: number[] | undefined, to: LatLon): LatLon | null {
 type Token =
   | { kind: 'point'; name: string }
   | { kind: 'latlon'; name: string; position: LatLon }
+  | { kind: 'radial'; name: string; radial: FixRadial }
   | { kind: 'airway'; name: string }
   | { kind: 'foreignAirway'; name: string }
   | { kind: 'unknown'; name: string };
@@ -95,6 +136,8 @@ function readToken(raw: string, nav: NavData): Token | null {
   if (!name || IGNORED.test(name) || SPEED_LEVEL.test(name)) return null;
   const alone = parseLatLon(name);
   if (alone) return { kind: 'latlon', name, position: alone };
+  const radial = parseFixRadial(name);
+  if (radial) return { kind: 'radial', name, radial };
   if (Object.hasOwn(nav.airways, name)) return { kind: 'airway', name };
   if (Object.hasOwn(nav.points, name)) return { kind: 'point', name };
   return { kind: /^([A-Z]{1,2}\d{1,3}[A-Z]?|NAT[A-Z]|TRACK)$/.test(name) ? 'foreignAirway' : 'unknown', name };
@@ -144,8 +187,10 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
 
   // "BEREE3.CRIED" and "AKUNA9.MLC" are two names joined by a dot.
   const words = plan.route.split(/[\s.]+/).filter(Boolean);
-  if (words[0]?.startsWith(plan.departure)) words.shift();
-  if (words.at(-1)?.startsWith(plan.arrival)) words.pop();
+  // KATL045012 is a place near KATL, not KATL itself.
+  const isAirport = (w: string | undefined, icao: string): boolean => w !== undefined && w.startsWith(icao) && !parseFixRadial(w.split('/')[0] ?? '');
+  if (isAirport(words[0], plan.departure)) words.shift();
+  if (isAirport(words.at(-1), plan.arrival)) words.pop();
 
   // Procedures come off each end first.
   const starList = nav.procedures[plan.arrival]?.stars;
@@ -245,7 +290,9 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
   let startsLate = !departure;
   for (const t of names.toReversed()) {
     if (points[0]?.name === t.name) continue;
-    const position = t.kind === 'latlon' ? t.position : t.kind === 'point' ? nearest(nav.points[t.name], next) : null;
+    const position = t.kind === 'latlon' ? t.position
+      : t.kind === 'radial' ? nearest(radialPlaces(t.radial, nav), next)
+        : t.kind === 'point' ? nearest(nav.points[t.name], next) : null;
     if (!position) {
       // Beyond US data a familiar name may be a different place, so trust nothing earlier.
       if (!departure) {
@@ -256,7 +303,7 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
       continue;
     }
     const limit = limits.get(t);
-    points.unshift({ name: t.name, position, ...(limit && { limit }) });
+    points.unshift({ name: t.name, position, ...(limit && { limit }), ...(t.kind === 'radial' && t === names[0] && { cleared: true }) });
     next = position;
   }
   if (departure) points.unshift({ name: plan.departure, position: departure });

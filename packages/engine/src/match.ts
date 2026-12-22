@@ -47,6 +47,10 @@ export interface Arriving {
   cwt: string | null;
   options: Option[];
   notes: string[];
+  /** The route in its flight plan. */
+  route?: string;
+  /** Seen only once, so which way it is going is not known and its times are a first guess. */
+  unsure?: boolean;
 }
 
 /** Shortest distance from a point to a leg, and how far along the leg it is, 0 to 1. Flat-earth, for short distances. */
@@ -189,7 +193,9 @@ function waysIn(
   fly: (route: Route) => Prediction | null,
 ): Arriving {
   const { airport, network, nav, performance, now } = ctx;
-  const result: Arriving = { ...flight, cwt: performance.types[plan.aircraftType]?.[2] ?? null, options: [], notes: [] };
+  const result: Arriving = {
+    ...flight, cwt: performance.types[plan.aircraftType]?.[2] ?? null, options: [], notes: [], route: plan.route, ...(track?.trackDeg === null && { unsure: true }),
+  };
   const filed = parseRoute(plan, nav);
   if (filed.points.length === 0) return { ...result, notes: filed.notes };
 

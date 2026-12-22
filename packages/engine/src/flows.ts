@@ -399,7 +399,7 @@ function filedAhead(f: FlowSubject): Motion | null {
   const left = distanceNm(start, goal);
   const m: Motion = { nm: [0], at: [start], time: [0], kt: [0], ft: [ft], names: [''] };
   for (const p of f.route.points) {
-    if (distanceNm(p.position, goal) >= left) continue;
+    if (p.cleared || distanceNm(p.position, goal) >= left) continue;
     const from = m.at.at(-1) ?? start;
     const leg = distanceNm(from, p.position);
     const course = bearingDeg(from, p.position);

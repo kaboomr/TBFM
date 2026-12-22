@@ -26,6 +26,8 @@ export interface NavData {
   effective: string;
   /** Flat lat, lon pairs: one name can be used in several places. */
   points: Record<string, number[]>;
+  /** Magnetic variation the FAA lists for a VOR, east positive, one for each pair in `points`. It is set when the VOR is aligned, so it can be years old. */
+  variation?: Record<string, (number | null)[]>;
   airways: Record<string, string[][]>;
   airports: Record<string, [lat: number, lon: number, elevationFt: number]>;
   centers?: Centers;

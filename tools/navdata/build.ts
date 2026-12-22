@@ -31,19 +31,24 @@ const get = (r: Record<string, string>, k: string): string => (r[k] ?? '').trim(
 
 // Points. One name can exist in several places, so each holds a flat list of pairs.
 const points: Record<string, number[]> = {};
-const addPoint = (id: string, lat: number, lon: number): void => {
+/** By VOR, one for each pair in `points`. VORs are added first, so the rest of a list has none. */
+const variation: Record<string, (number | null)[]> = {};
+const addPoint = (id: string, lat: number, lon: number, eastDeg?: number | null): void => {
   const list = (points[id] ??= []);
   for (let i = 0; i < list.length; i += 2) {
     if (Math.abs((list[i] ?? 0) - lat) < 0.05 && Math.abs((list[i + 1] ?? 0) - lon) < 0.05) return;
   }
   list.push(lat, lon);
+  if (eastDeg !== undefined) (variation[id] ??= [])[list.length / 2 - 1] = eastDeg;
 };
 const effective = new Set<string>();
 // Navaids first: a VOR and an NDB can share a name, and routes nearly always mean the VOR.
 const navaids = table('NAV_BASE').filter((r) => !/SHUTDOWN/.test(get(r, 'NAV_STATUS')));
 const isVor = (r: Record<string, string>): boolean => /VOR|TACAN|DME/.test(get(r, 'NAV_TYPE'));
 for (const r of [...navaids.filter(isVor), ...navaids.filter((n) => !isVor(n) && /NDB/.test(get(n, 'NAV_TYPE')))]) {
-  addPoint(get(r, 'NAV_ID'), degrees(r.LAT_DECIMAL), degrees(r.LONG_DECIMAL));
+  const deg = get(r, 'MAG_VARN');
+  const east = deg ? Number(deg) * (get(r, 'MAG_VARN_HEMIS') === 'W' ? -1 : 1) : null;
+  addPoint(get(r, 'NAV_ID'), degrees(r.LAT_DECIMAL), degrees(r.LONG_DECIMAL), isVor(r) ? east : undefined);
 }
 for (const r of table('FIX_BASE')) {
   effective.add(get(r, 'EFF_DATE'));
@@ -203,6 +208,7 @@ const sorted = <T>(o: Record<string, T>): Record<string, T> =>
 
 let bytes = save('meta.json', { effective: date, source: 'FAA NASR subscription and FAA CIFP' });
 bytes += save('points.json', sorted(points));
+bytes += save('variation.json', sorted(variation));
 bytes += save('airways.json', sorted(airways));
 bytes += save('airports.json', sorted(airports));
 bytes += save('centers.json', sorted(centers));

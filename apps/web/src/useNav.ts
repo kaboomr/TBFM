@@ -86,14 +86,15 @@ export function useNav(tracker: TrackerState, destinations: string[]): NavState 
 
   const [loadNav] = useState(() => async (signal: AbortSignal) => {
     try {
-      const [meta, points, airways, airports, centers] = await Promise.all([
+      const [meta, points, variation, airways, airports, centers] = await Promise.all([
         getJson<{ effective: string }>('./nav/meta.json', signal),
         getJson<Base['points']>('./nav/points.json', signal),
+        getJson<NonNullable<Base['variation']>>('./nav/variation.json', signal),
         getJson<Base['airways']>('./nav/airways.json', signal),
         getJson<Base['airports']>('./nav/airports.json', signal),
         getJson<NonNullable<Base['centers']>>('./nav/centers.json', signal),
       ]);
-      setBase({ effective: meta.effective, points, airways, airports, centers });
+      setBase({ effective: meta.effective, points, variation, airways, airports, centers });
       setNavError(false);
       return null;
     } catch {

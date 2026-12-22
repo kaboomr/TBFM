@@ -446,7 +446,8 @@ function arrange(
     const left = secondsToFix(best.option, ctx.now) / 60;
     const { staMin, sequenceMin } = ctx.airport.freeze;
     const manual = control.landAt !== undefined || control.follow !== undefined;
-    const state = control.landAt !== undefined || left <= staMin.value ? 'frozen' : left <= staMin.value + sequenceMin.value ? 'sequenceFrozen' : 'planned';
+    // A first guess is never frozen: off its route it is straight to the airport, and can be 20 minutes too early.
+    const state = control.landAt !== undefined ? 'frozen' : flight.unsure ? 'planned' : left <= staMin.value ? 'frozen' : left <= staMin.value + sequenceMin.value ? 'sequenceFrozen' : 'planned';
     board.add(toSlot(flight, best.option, best.found.times, best.found.why, best.froms, state, manual));
   };
 

@@ -11,12 +11,13 @@ export const SMOOTH = {
   lasting: 2,
 };
 
-/** By flight id: the landing time in use, and how long a big change has lasted. */
-export type Smoothing = Record<string, { runway: string; eta: Sec; waiting: number }>;
+/** By flight id: the landing time in use, how long a big change has lasted, and what it was worked out from. */
+export type Smoothing = Record<string, { runway: string; eta: Sec; waiting: number; route?: string; unsure?: boolean }>;
 
 /**
  * Average out small ETA changes, and accept large lasting ones at once. VATSIM
- * approximation: feed positions are 15 s apart and pilots' speeds wander.
+ * approximation: feed positions are 15 s apart and pilots' speeds wander. A new route, as after
+ * a direct, is believed at once, and so is the first time worked out with a known direction.
  */
 export function smooth(state: Smoothing, flights: Arriving[]): { state: Smoothing; flights: Arriving[]; jumped: Set<string> } {
   const next: Smoothing = {};
@@ -28,12 +29,15 @@ export function smooth(state: Smoothing, flights: Arriving[]): { state: Smoothin
     if (!option || raw === undefined) return f;
     let eta = raw;
     let waiting = 0;
-    if (old && old.runway === option.runway) {
+    const news = old && ((old.route !== undefined && old.route !== f.route) || (old.unsure && !f.unsure));
+    if (news) {
+      if (Math.abs(raw - old.eta) > SMOOTH.jumpSec) jumped.add(f.id);
+    } else if (old && old.runway === option.runway) {
       if (Math.abs(raw - old.eta) <= SMOOTH.jumpSec) eta = old.eta + SMOOTH.share * (raw - old.eta);
       else if (old.waiting + 1 < SMOOTH.lasting) [eta, waiting] = [old.eta, old.waiting + 1];
       else jumped.add(f.id);
     }
-    next[f.id] = { runway: option.runway, eta, waiting };
+    next[f.id] = { runway: option.runway, eta, waiting, ...(f.route !== undefined && { route: f.route }), ...(f.unsure && { unsure: true }) };
     const shift = Math.round(eta - raw);
     if (shift === 0) return f;
     return { ...f, options: f.options.map((o) => ({ ...o, stops: o.stops.map((s) => ({ ...s, eta: s.eta + shift })) })) };
