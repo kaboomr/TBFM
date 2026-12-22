@@ -1,0 +1,53 @@
+{
+  "label": "ASSUMPTION",
+  "source": "Our own round numbers for each kind of engine. No public table we may use covers climb, cruise and descent, so these are to be replaced by measurements from our recordings. Only tuning recordings may be used to change them.",
+  "profiles": {
+    "jet": {
+      "initialCasKt": 180,
+      "climbCasKt": 290,
+      "climbMach": 0.76,
+      "climbFpm": [[0, 2500], [10000, 2200], [24000, 1600], [32000, 900], [40000, 400]],
+      "cruiseTasKt": 450,
+      "tasRangeKt": [330, 540],
+      "cruiseAltitudeFt": 35000,
+      "descentMach": 0.77,
+      "descentCasKt": 280,
+      "maxDescentFpm": 3500,
+      "fastFactor": 1.04,
+      "slowFactor": 0.9
+    },
+    "turboprop": {
+      "initialCasKt": 130,
+      "climbCasKt": 170,
+      "climbMach": 0.5,
+      "climbFpm": [[0, 1700], [10000, 1400], [20000, 900], [28000, 400]],
+      "cruiseTasKt": 280,
+      "tasRangeKt": [150, 400],
+      "cruiseAltitudeFt": 22000,
+      "descentMach": 0.5,
+      "descentCasKt": 220,
+      "maxDescentFpm": 2500,
+      "fastFactor": 1.04,
+      "slowFactor": 0.88
+    },
+    "piston": {
+      "initialCasKt": 85,
+      "climbCasKt": 100,
+      "climbMach": 0.4,
+      "climbFpm": [[0, 900], [8000, 600], [15000, 300]],
+      "cruiseTasKt": 150,
+      "tasRangeKt": [70, 260],
+      "cruiseAltitudeFt": 7000,
+      "descentMach": 0.4,
+      "descentCasKt": 140,
+      "maxDescentFpm": 1200,
+      "fastFactor": 1.05,
+      "slowFactor": 0.85
+    }
+  },
+  "terminal": {
+    "note": "Highest CAS within this distance of landing, then the approach speed inside finalNm. Ours.",
+    "caps": [[25, 210], [12, 180]],
+    "finalNm": 5
+  }
+}

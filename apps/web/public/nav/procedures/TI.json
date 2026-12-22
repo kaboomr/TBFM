@@ -1,0 +1,1 @@
+{"TIST":{"sids":{"PALCO":{"code":"PALCO7","bodies":[{"runways":["10","28"],"points":["PALCO"]}],"transitions":{}}},"stars":{}},"TISX":{"sids":{"SNOOZ":{"code":"SNOOZ5","bodies":[{"runways":["28"],"points":["SNOOZ"]}],"transitions":{"STT":["SNOOZ","STT"],"VEDAS":["SNOOZ","VEDAS"]}}},"stars":{}}}

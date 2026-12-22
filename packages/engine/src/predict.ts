@@ -1,0 +1,230 @@
+import { casToTas, soundKt } from './atmosphere.ts';
+import { phaseOf } from './arrivals.ts';
+import { bearingDeg, distanceNm } from './geo.ts';
+import { performanceFor, type Performance, type PerformanceData } from './performance.ts';
+import type { Route, RoutePoint } from './route.ts';
+import { positionAt, type Track } from './tracker.ts';
+import { fly, FLIGHT, type Crossing, type FlightState } from './trajectory.ts';
+import type { LatLon, Sec } from './types.ts';
+import { airspeed, stillAir, type WeatherAt } from './wind.ts';
+
+/** Our assumptions for joining a flight to its route. */
+export const JOIN = {
+  /** Closer than this to a leg, and flying along it, counts as on route. */
+  onRouteNm: 5,
+  /** Pointing this close to a later fix counts as cleared direct to it. */
+  directDeg: 4,
+  /** Never assume a turn sharper than this. */
+  sharpestTurnDeg: 110,
+  /** Winds older than this are flagged. */
+  oldWindSec: 6 * 3600,
+  staleSec: 60,
+  /** Steady flight this far below the filed level early on will climb again. */
+  levelBelowFiledFt: 2000,
+};
+
+export interface Weathered {
+  at: WeatherAt | null;
+  /** Last time the winds cover, or null without winds. */
+  until: Sec | null;
+}
+
+export interface Prediction {
+  /** Every point still ahead, ending with the airport. */
+  crossings: (Crossing & { earliest: Sec; latest: Sec })[];
+  distanceNm: number;
+  /** Reasons for low confidence. Empty does not mean accurate: see the measured errors. */
+  reasons: string[];
+}
+
+const turn = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
+
+/** Distance from a point to a leg, and whether the nearest place is beyond either end. */
+function offLeg(p: LatLon, a: LatLon, b: LatLon): { nm: number; bearing: number } {
+  const length = distanceNm(a, b);
+  const toP = distanceNm(a, p);
+  const course = bearingDeg(a, b);
+  const angle = ((bearingDeg(a, p) - course + 540) % 360) - 180;
+  const R = 6371.0088 / 1.852;
+  const cross = Math.asin(Math.sin(toP / R) * Math.sin((angle * Math.PI) / 180)) * R;
+  const alongNm = Math.acos(Math.min(1, Math.cos(toP / R) / Math.cos(cross / R))) * R * (Math.abs(angle) > 90 ? -1 : 1);
+  if (alongNm < 0) return { nm: toP, bearing: course };
+  if (alongNm > length) return { nm: distanceNm(b, p), bearing: course };
+  return { nm: Math.abs(cross), bearing: bearingDeg(p, b) };
+}
+
+/**
+ * Which part of the route is still ahead. VATSIM approximation: clearances are not in
+ * the feed, so shortcuts and vectors are guessed from where the aircraft is pointing.
+ */
+export function remainingRoute(
+  position: LatLon,
+  trackDeg: number | null,
+  route: Route,
+): { ahead: RoutePoint[]; reason: string | null } {
+  const { points } = route;
+  const airport = points.at(-1);
+  if (!airport) return { ahead: [], reason: null };
+
+  let nearestLeg = -1;
+  let nearestNm = Infinity;
+  let joined = -1;
+  let joinedNm = JOIN.onRouteNm;
+  for (let i = 0; i + 1 < points.length; i++) {
+    const [a, b] = [points[i], points[i + 1]];
+    if (!a || !b) continue;
+    const { nm, bearing } = offLeg(position, a.position, b.position);
+    if (nm < nearestNm) [nearestLeg, nearestNm] = [i, nm];
+    if (nm <= joinedNm && (trackDeg === null || turn(bearing, trackDeg) < 90)) [joined, joinedNm] = [i, nm];
+  }
+  if (joined >= 0) return { ahead: points.slice(joined + 1), reason: null };
+
+  // Only points past the nearest leg can be ahead, unless the known route has not begun.
+  const start = nearestLeg <= 0 ? 0 : nearestLeg + 1;
+  const course = (p: RoutePoint): number => (trackDeg === null ? 0 : turn(bearingDeg(position, p.position), trackDeg));
+  const later = points.map((p, i) => ({ p, i })).slice(start);
+  const beforeStart = route.startsLate && nearestLeg <= 0;
+
+  const direct = later.find(({ p }) => trackDeg !== null && course(p) <= JOIN.directDeg);
+  if (direct) {
+    const known = beforeStart && direct.i === 0;
+    return { ahead: points.slice(direct.i), reason: known ? null : direct.p === airport ? 'Off route' : `Off route, direct ${direct.p.name}` };
+  }
+  if (beforeStart) return { ahead: points, reason: `Route not known before ${points[0]?.name ?? ''}` };
+
+  let best = airport;
+  let bestNm = Infinity;
+  let rest = 0;
+  for (let i = points.length - 1; i >= start; i--) {
+    const p = points[i];
+    if (!p) continue;
+    const next = points[i + 1];
+    if (next) rest += distanceNm(p.position, next.position);
+    if (course(p) > JOIN.sharpestTurnDeg) continue;
+    const total = distanceNm(position, p.position) + rest;
+    // Rejoin at the point that keeps most of the filed route for the least extra distance.
+    if (total < bestNm - 1) [best, bestNm] = [p, total];
+  }
+  return { ahead: points.slice(points.indexOf(best)), reason: 'Off route' };
+}
+
+const inRange = (v: number | null | undefined, [low, high]: [number, number]): v is number =>
+  v !== null && v !== undefined && v >= low && v <= high;
+
+/** Fly the same path three times: normally, as fast and as slow as is sensible. */
+function flyAll(
+  path: RoutePoint[],
+  state: FlightState,
+  perf: Performance,
+  data: PerformanceData,
+  fieldFt: number,
+  weather: WeatherAt | null,
+): { crossings: Prediction['crossings']; usedStillAir: boolean } {
+  const run = (speedFactor: number): ReturnType<typeof fly> =>
+    fly(path, { ...state, speedFactor }, perf, data.terminal, fieldFt, weather);
+  const normal = run(1);
+  const fast = run(perf.profile.fastFactor).crossings;
+  const slow = run(perf.profile.slowFactor).crossings;
+  return {
+    crossings: normal.crossings.map((c, i) => ({ ...c, earliest: fast[i]?.eta ?? c.eta, latest: slow[i]?.eta ?? c.eta })),
+    usedStillAir: normal.usedStillAir,
+  };
+}
+
+function weatherReasons(weather: Weathered, usedStillAir: boolean, now: Sec): string[] {
+  if (!weather.at || weather.until === null) return ['No wind data'];
+  if (now - weather.until > JOIN.oldWindSec) return ['Wind data is old'];
+  return usedStillAir ? ['No wind data for part of the route'] : [];
+}
+
+/** Predict an airborne flight. The one prediction path for every screen. */
+export function predict(
+  track: Track,
+  route: Route,
+  data: PerformanceData,
+  fieldFt: number,
+  weather: Weathered,
+  now: Sec,
+): Prediction | null {
+  const { report } = track;
+  const plan = report.plan;
+  if (!plan || route.points.length === 0) return null;
+  const perf = performanceFor(plan.aircraftType, data);
+  const { profile } = perf;
+  const position = positionAt(track, now);
+  const { ahead, reason } = remainingRoute(position, track.trackDeg, route);
+  if (ahead.length === 0) return null;
+
+  const reasons = [...route.notes];
+  if (reason) reasons.push(reason);
+  if (!perf.known) reasons.push(plan.aircraftType ? `Unknown type ${plan.aircraftType}` : 'No aircraft type');
+  if (track.jumped) reasons.push('Position jumped');
+  if (now - report.reportedAt > JOIN.staleSec) reasons.push('Old position');
+
+  // Phase and cruise level.
+  const phase = phaseOf(track);
+  const altitudeFt = report.altitudeFt;
+  const filedFt = plan.cruiseAltitudeFt ?? profile.cruiseAltitudeFt;
+  const first = route.points[0];
+  const gone = first ? distanceNm(first.position, position) : Infinity;
+  const left = ahead.reduce((sum, p, i) => sum + distanceNm(ahead[i - 1]?.position ?? position, p.position), 0);
+  const early = !route.startsLate && gone < left;
+  const mayClimb = phase === 'climbing' || (phase !== 'descending' && early && altitudeFt < filedFt - JOIN.levelBelowFiledFt);
+  const cruiseAltitudeFt = mayClimb ? Math.max(filedFt, altitudeFt) : altitudeFt;
+
+  // Observed airspeed, using the wind here. Without wind this keeps the present groundspeed.
+  const w = weather.at?.(position, altitudeFt, now) ?? stillAir(altitudeFt);
+  const course = track.trackDeg ?? bearingDeg(position, ahead[0]?.position ?? position);
+  const observedTas = airspeed(report.groundspeedKt, course, w);
+  const filedTas = inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt;
+  const cruising = !mayClimb && phase !== 'descending';
+  const cruiseTasKt = cruising && inRange(observedTas, profile.tasRangeKt) ? observedTas : filedTas;
+
+  // In climb and descent, compare with what the model would fly here.
+  const cas = Math.min(mayClimb ? profile.climbCasKt : profile.descentCasKt, altitudeFt < FLIGHT.speedLimitFt ? FLIGHT.speedLimitKt : Infinity);
+  const mach = mayClimb ? profile.climbMach : profile.descentMach;
+  const modelTas = Math.min(casToTas(cas, altitudeFt, w.tempK), mach * soundKt(w.tempK));
+  const ratio = observedTas / modelTas;
+  const speedRatio = !cruising && inRange(ratio, [0.7, 1.3]) ? ratio : 1; // limits are ours
+
+  const here: RoutePoint = { name: '', position };
+  const state: FlightState = {
+    at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, speedRatio, speedFactor: 1,
+  };
+  const { crossings, usedStillAir } = flyAll([here, ...ahead], state, perf, data, fieldFt, weather.at);
+  reasons.push(...weatherReasons(weather, usedStillAir, now));
+  return { crossings, distanceNm: crossings.at(-1)?.distanceNm ?? 0, reasons };
+}
+
+/**
+ * Predict a flight still on the ground, from a wheels-up time. Never a gate time.
+ * Needs the departure airport, so it returns null for airports outside US data.
+ */
+export function predictFromTakeoff(
+  plan: { aircraftType: string; cruiseTasKt: number | null; cruiseAltitudeFt: number | null },
+  route: Route,
+  data: PerformanceData,
+  departureFt: number,
+  fieldFt: number,
+  weather: Weathered,
+  wheelsUp: Sec,
+): Prediction | null {
+  if (route.startsLate || route.points.length < 2) return null;
+  const perf = performanceFor(plan.aircraftType, data);
+  const { profile } = perf;
+  const reasons = [...route.notes];
+  if (!perf.known) reasons.push(plan.aircraftType ? `Unknown type ${plan.aircraftType}` : 'No aircraft type');
+  const state: FlightState = {
+    at: wheelsUp,
+    altitudeFt: departureFt,
+    departureFt,
+    mayClimb: true,
+    cruiseAltitudeFt: plan.cruiseAltitudeFt ?? profile.cruiseAltitudeFt,
+    cruiseTasKt: inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt,
+    speedRatio: 1,
+    speedFactor: 1,
+  };
+  const { crossings, usedStillAir } = flyAll(route.points, state, perf, data, fieldFt, weather.at);
+  reasons.push(...weatherReasons(weather, usedStillAir, wheelsUp));
+  return { crossings, distanceNm: crossings.at(-1)?.distanceNm ?? 0, reasons };
+}

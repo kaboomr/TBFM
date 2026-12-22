@@ -1,0 +1,1 @@
+{"KKLS":{"sids":{"KELSO":{"code":"KELSO2","bodies":[{"runways":["30"],"points":["KELNG"]}],"transitions":{},"limits":{"KELNG":[4000,null,230]}}},"stars":{}},"KKNB":{"sids":{"KACIR":{"code":"KACIR2","bodies":[{"runways":["19"],"points":["JOVBA","KACIR"]},{"runways":["01"],"points":["KACIR"]}],"transitions":{"BCE":["KACIR","BCE"],"JALMA":["KACIR","JALMA"]}}},"stars":{}}}
