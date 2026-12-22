@@ -2,8 +2,7 @@
 
 For flight simulation only. Unofficial; not affiliated with the FAA or VATSIM.
 
-**Status:** milestone 1, awaiting your review. Section 14 lists what I need from
-you. Equation numbers refer to [equations.md](equations.md).
+**Status:** milestone 2. Section 14 lists decisions made and still open. Equation numbers refer to [equations.md](equations.md).
 
 **Labels:** *Paper* = from the NASA papers. *FAA* = from an FAA source. *Ours* = our
 own substitute, never shown as real TBFM behaviour. *Measure* = a temporary value
@@ -46,7 +45,7 @@ give the same output, replay works, and the engine can move to a server unchange
 
 | Source | Result | Plan |
 |---|---|---|
-| data.vatsim.net | Allows browser requests from any site | Read directly, at most every 15 s |
+| data.vatsim.net | Allows browser requests from any site. Confirmed in Chromium on the live Pages site | Read directly, at most every 15 s |
 | status.vatsim.net | **No CORS header, so a browser cannot read it** | An Action republishes it with the site; the app reads that copy at start-up |
 | NOAA RAP | Hourly, all 37 levels from 1000 to 100 mb | An Action publishes snapshots. Wind and temperature are about 4 MB per forecast hour using byte ranges |
 | FAA CIFP and NASR, 24 Dec 2026 | Both available. CIFP is not copyrighted | Build script |
@@ -258,8 +257,20 @@ Window terms apply only to flights not yet airborne. At 20 miles in trail and
 | same, with a ±30 s window | 60 s | 220 s | 16/h |
 
 Fully covering the FAA window (2 minutes early, 1 late; JO 7110.65BB para 11-1-2)
-halves the rate between two departures. That is the main trade-off in this feature,
-and it is decision 2 in section 14.
+halves the rate between two departures. That is the main trade-off in this feature.
+
+The controller picks the window, and **the lost capacity is shown beside each option**.
+For two departures in a row, same example, compared with no window buffer (22.5/h):
+
+| Option | Window buffer | Total gap | Rate | Capacity lost |
+|---|---|---|---|---|
+| ±30 s, fully covered | 60 s | 220 s | 16.4/h | 27% |
+| **±1 min, fully covered (provisional default)** | 120 s | 280 s | 12.9/h | 43% |
+| FAA −2/+1 min, half covered | 90 s | 250 s | 14.4/h | 36%, and some pairs too close |
+| FAA −2/+1 min, fully covered | 180 s | 340 s | 10.6/h | 53% |
+
+The app works these out from the actual rule and speeds. Gaps next to overflights cost
+less, as in the first table.
 
 The app shows the chance spacing will hold, using the window and our measured
 errors. No percentage is shown until errors have been measured.
@@ -370,7 +381,10 @@ controllers cannot take the same slot.
 Free-plan check, from Cloudflare's documentation on 22 Dec 2026: one object running
 all day uses 128 MB × 86,400 s = 10,800 GB-s, and the limit is 13,000. Updates every
 15 s use 5,760 of 100,000 daily requests. **Only one object fits**, so all airports
-and flows share it. I will prove this with a prototype before you rely on it.
+and flows share it. **Before we commit**, I will run
+the real engine in Cloudflare's local simulator, which needs no account, and count its
+CPU time, memory, requests and messages under recorded traffic. The simulator does not
+measure billed usage, so the last step is a trial on a real account. I will ask first.
 
 **Sign-in.** VATSIM requires your organisation to be registered and approved before
 VATSIM Connect works in production. That may take time, so consider applying during
@@ -419,18 +433,18 @@ are removed; callsigns become random IDs. Tuning and testing use different days.
 - **Vectors to final.** Most DFW STARs end in vectors, so time to the runway varies
   with the controller. This may limit runway ETA accuracy more than anything else.
 
-## 14. Decisions I need from you
+## 14. Decisions
 
-1. **Meter fixes.** Approve or change [meter-fixes.md](meter-fixes.md). Needed
-   before milestone 4.
-2. **Default release window.** This sets how much delay departures get.
-   - *±1 minute, fully covered* (my recommendation): 120 s between two departures.
-   - *FAA −2/+1, fully covered*: 180 s. Safest against pilots who use the whole
-     window, with the most delay.
-   - *FAA −2/+1, partly covered*: less delay, but some pairs will be too close.
+Made on 22 December 2026:
 
-   All three stay selectable.
-3. **Shared schedule.** Is option A the right direction? No account yet. It decides
-   which limits I design the engine around.
+| Topic | Decision |
+|---|---|
+| N_pc and TP Fig. 3e | See "Please check" in [equations.md](equations.md) |
+| Release window | ±1 minute, **provisional**. The controller can change it. Final choice in milestone 5, from measured errors |
+| Shared schedule | Plan on Cloudflare (option A). Create nothing yet; prototype its usage first |
+| GitHub Pages | On |
 
-I also need your go-ahead to turn on GitHub Pages in milestone 2.
+Still open:
+
+- **Meter fixes.** Not approved. See the checked table in
+  [meter-fixes.md](meter-fixes.md). Needed before milestone 4.

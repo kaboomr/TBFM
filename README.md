@@ -13,7 +13,12 @@ An open-source web app for virtual controllers, using live VATSIM traffic:
 
 ## Status
 
-Milestone 1 of 8: design only. There is no app yet.
+**Live: <https://kaboomr.github.io/TBFM/>**
+
+Milestone 2 of 8: a live list of KDFW arrivals with simple ETAs, and a traffic
+recorder. **Do not meter with these times.** The simple ETA is straight-line distance
+divided by current groundspeed. It ignores the route, wind and speed changes, and its
+error has not been measured. Metering starts in milestone 4.
 
 | Document | What it is |
 |---|---|
@@ -21,13 +26,33 @@ Milestone 1 of 8: design only. There is no app yet.
 | [docs/equations.md](docs/equations.md) | Equations, tables and worked examples from the two NASA papers |
 | [docs/meter-fixes.md](docs/meter-fixes.md) | Proposed KDFW and KATL meter fixes, **awaiting approval** |
 | [PROMPT.md](PROMPT.md) | The full brief |
+| [docs/recorder.md](docs/recorder.md) | How to record traffic for days, free |
 
-Check the transcribed equations against the papers' printed numbers (Node 22, no
-install needed):
+## Run it yourself
+
+Needs Node.js 22.18 or later.
 
 ```bash
-node docs/checks/equations.mjs
+npm ci
 ```
+
+Start the app, then open the address it prints:
+
+```bash
+npm run dev
+```
+
+Run every check: types, lint, tests, and the equations against the papers' printed
+numbers:
+
+```bash
+npm run check
+```
+
+## Privacy
+
+The VATSIM feed contains real names and CIDs. They are dropped as the feed is read, and
+are never shown, logged or saved.
 
 ## Source papers
 
@@ -35,3 +60,9 @@ These are not in the repository. Put them in `docs/sources/`:
 
 - `wong-2000.pdf`: <https://ntrs.nasa.gov/api/citations/20010039032/downloads/20010039032.pdf>
 - `tp-2014-218302.pdf`: <https://ntrs.nasa.gov/api/citations/20140010277/downloads/20140010277.pdf>
+
+## Data and licence
+
+Traffic is from [VATSIM](https://vatsim.dev/api/data-api/). Airport data is from the
+[FAA NASR subscription](https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/).
+The code is under the [MIT licence](LICENSE).

@@ -372,12 +372,13 @@ ambiguous or looks wrong, with the reading I chose:
 
 1. **N_pc** (TP pp. 34-37). The text calls 90 and 180 s standard deviations, but
    the simulation uses a sum of three uniform variables and never says whether N_pc
-   is that sum's standard deviation or its limit. I read it as standard deviation.
-   It only affects comparison with the published benchmark.
+   is that sum's standard deviation or its limit. **Decided 22 Dec 2026:
+   standard deviation**, because those values match the 180 and 90 s the paper quotes
+   for measured errors. It only affects comparison with the published benchmark.
 2. **TP Fig. 3e is not drawn to its own equations.** As drawn, A1, A2, B2 and B3
    reach the fix too late to make their runway times. No figure in 3, 4 or 6 has
-   numbers. I test their **order**, plus our own integer example, not the drawn
-   positions.
+   numbers. **Decided 22 Dec 2026:** test the landing **order**,
+   plus our own integer example, not the drawn positions.
 3. **TP eq. 14** prints DDF_c(A1). Read as DDF_C(d(A1)).
 4. **TP eq. 5** ends in B_M. Read as B_N.
 5. **TP p. 31 and Fig. 4** write T_it at the meter fix. Read as t_it.
