@@ -1,120 +1,110 @@
-# Proposed meter fixes: KDFW and KATL
+# Meter fixes and joins: KDFW and KATL
 
-**Status: proposal, not approved. Nothing uses these yet.** Needed before milestone 4.
-The change to BRDJE in the KDFW north-east was agreed on 22 December 2026. The rest of
-the table is still to be approved.
+**Status: approved on 22 December 2026 as a starting point**, with the joins below added.
+Everything is in `config/airports/KDFW.json` and `config/airports/KATL.json`: change a
+file and the app follows it. No code changes are needed.
 
-Real TBFM meter fix lists are not public. These are our substitute. Every fix and
-STAR below was checked against two FAA sources of the same cycle, **2613, effective
-24 December 2026 to 21 January 2027**:
+Real TBFM meter fix lists are not public, so these are our substitute. Fixes, STARs and
+joins come from FAA cycle **2613, effective 24 December 2026 to 21 January 2027**: the
+chart of each STAR, and the CIFP for positions and leg order. WILBR1, CQY3 and UKW8 are
+not in the CIFP for KDFW, so their legs are from the NASR. Distances are from the airport
+reference point.
 
-- **Charts** (linked in the tables): which aircraft, which landing direction, which
-  fixes. I read the notes and route text of all 23 KDFW and 8 KATL arrivals, and looked at the images
-  of SITTH, JJEDI, CEDAR CREEK, CAINE and YEAGR.
-- **CIFP** volume 2613: coordinates and leg order. WILBR ONE is not in the CIFP, so
-  its position is from NASR `FIX_BASE.csv`.
+## The rule
 
-Distance and true bearing are from the airport reference point.
+1. All transitions of a STAR are one sequence from the place where the last of them joins.
+2. The meter fix is at that join or after it, about 40-60 nm out.
+3. Spacing is also checked at **every** earlier join, at the old corner fix, and where
+   different STARs merge after the meter fix. `buildNetwork` finds these from the FAA data
+   by itself, so a new cycle needs no hand-made list.
+4. The landing direction in use chooses the STAR. In a change of direction, flights on the
+   old and the new STAR share one sequence at every place both STARs cross.
 
-**Rule used:** the last point, about 40-50 nm out, that every STAR of a corner
-crosses.
-
-## What the charts changed
-
-1. **KDFW north-east: BRDJE instead of SEEVR.** WILBR ONE joins the route at WILBR,
-   2.1 nm *past* SEEVR, then goes to BRDJE. Spacing at SEEVR alone would miss it.
-   SEEVR4, BRDJE5 and WILBR1 all cross BRDJE.
-2. **Three KDFW STARs were missing:** WILBR1, BOWIE8 and CEDAR CREEK3. They are not
-   listed for KDFW in the CIFP.
-3. **Eight KDFW STARs are "ATC assigned only"**, so pilots should not file them.
-   Their fixes are now optional, not part of the main set. FINGR1 is also ATC assigned
-   for DFW; its chart is filed under Dallas Love Field.
-4. **All KATL landing directions are confirmed**, including GNDLF3 and JJEDI4, which I
-   had only inferred.
-5. **Every KATL STAR is for jets only.** Props and turboprops have no KATL STAR, so
-   they will need another way into the schedule. Until then they are listed as
-   unscheduled, never hidden.
-
-## SITTH and JJEDI
-
-**Confirmed: the same place, 67 ft apart.** They are two named waypoints on two
-charts, not one:
-
-| Fix | CIFP position | Used by |
-|---|---|---|
-| SITTH | N33 11 25.84, W083 49 21.15 | SITTH3, landing east, at or above 14,000 ft |
-| JJEDI | N33 11 25.42, W083 49 21.76 | JJEDI4, landing west, 10,000 ft |
-
-They must share one constraint point, or two flights could get the same time there
-during a runway change or if someone files the wrong STAR.
-
-## KDFW main fixes
-
-| Corner | Meter fix | STAR | Aircraft | Landing | Source |
-|---|---|---|---|---|---|
-| NE | **BRDJE** 40 nm, 050° | SEEVR4 | Turbojet | South | [chart](https://aeronav.faa.gov/d-tpp/2613/06039SEEVR.PDF), CIFP |
-| | | BRDJE5 | Jet | North | [chart](https://aeronav.faa.gov/d-tpp/2613/06039BRDJE.PDF), CIFP |
-| | | WILBR1 | All | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/06039WILBR.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/06039WILBR_C2.PDF), NASR |
-| SE | **BEREE** 52 nm, 136° | BEREE3 | Jet | South | [chart](https://aeronav.faa.gov/d-tpp/2613/06039BEREE.PDF), CIFP |
-| | | WHINY4 | Turbojet | North | [chart](https://aeronav.faa.gov/d-tpp/2613/06039WHINY.PDF), CIFP |
-| | | CEDAR CREEK3 (1) | All; props only when landing north | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/06039CEDARCREEK.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/06039CEDARCREEK_C.PDF) |
-| SW | **BOOVE** 43 nm, 224° | BOOVE7 | Jet | South | [chart](https://aeronav.faa.gov/d-tpp/2613/06039BOOVE.PDF), CIFP |
-| | | SOCKK4 | Turbojet | North | [chart](https://aeronav.faa.gov/d-tpp/2613/06039SOCKK.PDF), CIFP |
-| | | SHMPP3 | Jet | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/06039SHMPP.PDF), CIFP |
-| | | ZROBA1 | Prop, turboprop | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/06039ZROBA.PDF), CIFP |
-| NW | **VKTRY** 42 nm, 314° | VKTRY2 | Turbojet | South | [chart](https://aeronav.faa.gov/d-tpp/2613/06039VKTRY.PDF), CIFP |
-| | | JOVEM6 | Jet | North | [chart](https://aeronav.faa.gov/d-tpp/2613/06039JOVEM.PDF), CIFP |
-| | | BOWIE8 (2) | All | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/06039BOWIE.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/06039BOWIE_C2.PDF) |
-
-1. The chart does not name BEREE. The route from Cedar Creek passes 0.1 nm from it
-   (my calculation), so flights must be matched by position.
-2. Jets landing south go to BEWTS and the chart does not name VKTRY, but it lies on
-   that line (my calculation).
-
-One fix per corner works in both landing directions, so a runway change does not move
-flights to a different meter fix.
-
-## KDFW optional fixes
-
-I suggest adding one only if recordings show it in use.
-
-| Corner | Fix | STARs | Aircraft | Landing | Source |
-|---|---|---|---|---|---|
-| NE | CAINE 56 nm, 036° | CAINE2, DAWGZ2 | Turbojet, ATC assigned only | Not on chart | [CAINE](https://aeronav.faa.gov/d-tpp/2613/06039CAINE.PDF), [DAWGZ](https://aeronav.faa.gov/d-tpp/2613/06039DAWGZ.PDF), CIFP |
-| NE | FINGR 42 nm, 058° | FINGR1 | ATC assigned only for DFW | Not on chart | [chart](https://aeronav.faa.gov/d-tpp/2613/00106FINGR.PDF), CIFP |
-| SE | DODJE 43 nm, 148° | CABBY2, FORNY3 | Turbojet, ATC assigned only | Not on chart | [CABBY](https://aeronav.faa.gov/d-tpp/2613/06039CABBY.PDF), [FORNY](https://aeronav.faa.gov/d-tpp/2613/06039FORNY.PDF), CIFP |
-| SE | **YEAGR** 41 nm, 119° | YEAGR4 | DFW props, not ATC assigned | South | [chart](https://aeronav.faa.gov/d-tpp/2613/06039YEAGR.PDF), CIFP |
-| SW | KNEAD 44 nm, 212° | TILLA3, PAWLZ3 | Turbojet, ATC assigned only | Not on chart | [TILLA](https://aeronav.faa.gov/d-tpp/2613/06039TILLA.PDF), [PAWLZ](https://aeronav.faa.gov/d-tpp/2613/06039PAWLZ.PDF), CIFP |
-| NW | GREGS 40 nm, 327° | GIBBI2, SHAAM2 | Turbojet, ATC assigned only | Not on chart | [GIBBI](https://aeronav.faa.gov/d-tpp/2613/06039GIBBI.PDF), [SHAAM](https://aeronav.faa.gov/d-tpp/2613/06039SHAAM.PDF), CIFP |
-
-**YEAGR is the exception: I propose including it from the start**, because props can
-file it when DFW lands south.
+Spacing is 5 nm at fixes 30 nm out or more, 3 nm at closer joins, and more behind a super.
 
 ## KATL
 
-All STARs are for jets only.
-
-| Corner | Meter fix | STAR | Landing | Source |
+| STAR | Landing | Joins, from the outside in | Meter fix | Moved? |
 |---|---|---|---|---|
-| NW | **CHPPR** 41 nm, 319° | CHPPR1 | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/00026CHPPR.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/00026CHPPR_C2.PDF), CIFP |
-| NW | **GLAVN** 40 nm, 309° | GLAVN2 | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/00026GLAVN.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/00026GLAVN_C2.PDF), CIFP |
-| NE | **ONDRE** 40 nm, 034° | ONDRE1 | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/00026ONDRE.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/00026ONDRE_C2.PDF), CIFP |
-| NE | **OZZZI** 40 nm, 047° | OZZZI2 | Both | [chart](https://aeronav.faa.gov/d-tpp/2613/00026OZZZI.PDF), [routes](https://aeronav.faa.gov/d-tpp/2613/00026OZZZI_C2.PDF), CIFP |
-| SW | **HOBTT** 40 nm, 227° | HOBTT3 | West | [chart](https://aeronav.faa.gov/d-tpp/2613/00026HOBTT.PDF), CIFP |
-| SW | **GNDLF** 45 nm, 226° | GNDLF3 | East | [chart](https://aeronav.faa.gov/d-tpp/2613/00026GNDLF.PDF), CIFP |
-| SE | **SITTH + JJEDI** 40 nm, 131° | SITTH3 | East | [chart](https://aeronav.faa.gov/d-tpp/2613/00026SITTH.PDF), CIFP |
-| | | JJEDI4 | West | [chart](https://aeronav.faa.gov/d-tpp/2613/00026JJEDI.PDF), CIFP |
+| CHPPR1 | Both | CHPPR 41 nm (from LEMKE, OWNNS) | CHPPR | No |
+| GLAVN2 | Both | GLAVN 40 (from MADDX, AAARN) | GLAVN | No |
+| ONDRE1 | Both | PUPDG 145 (ADEIN, THERZ); STRWY 50 (ZPPLN, KNOWW) | **STRWY** | **Yes, from ONDRE.** ONDRE still checked |
+| OZZZI2 | Both | WINNG 56 (DNIKK, GBAKE) | **WINNG** | **Yes, from OZZZI.** OZZZI still checked |
+| HOBTT3 | West only | AZZOG 66 (GIMLY, ROHUN); SMAWG 54 (six legs) | **SMAWG** | **Yes, from HOBTT.** HOBTT still checked |
+| GNDLF3 | East only | the same as HOBTT3 | **SMAWG** | **Yes, from GNDLF.** GNDLF still checked |
+| JJEDI4 | West only | LAYUH 80 (EEWOK, MELNM, SKWKR); NEWHP 88 (LARZZ, TYFTR); JJEDI 40 (CHWEE, BBFET, WOKIE) | JJEDI | No |
+| SITTH3 | East only | LAYUH 80; NEWHP 88; SITTH 40 (LAYUH, AATAT, FORCC) | SITTH | No |
 
-- **HOBTT and GNDLF** both follow SMAWG, 54 nm out. If one pilot files each STAR,
-  they could meet there, so I propose spacing both at **SMAWG** too.
-- **CHPPR and GLAVN**, and **ONDRE and OZZZI**, merge closer in: for example ONDRE1 and
-  OZZZI2 both cross GAASS or FRYES when landing east. Runway spacing alone may not
-  cover those merges, so milestone 4 must check spacing there.
+SITTH and JJEDI are 67 ft apart, so the app treats them as one place.
+
+**Merges after the meter fix, also checked:**
+
+| Landing | Place | STARs |
+|---|---|---|
+| West | RAIIN (26s), EAGYL (27s, 28) | CHPPR1, GLAVN2, HOBTT3 |
+| West | POSEY | ONDRE1, OZZZI2 |
+| East | NAVVY (09s, 10) | CHPPR1, GLAVN2 |
+| East | GAASS (08s), FRYES (09s, 10) | ONDRE1, OZZZI2, SITTH3 |
+
+KLOWD and SHURT are found the same way.
+
+## KDFW
+
+| STAR | Landing | Joins, from the outside in | Meter fix | Moved? |
+|---|---|---|---|---|
+| SEEVR4 | South | PLEZE 130; PROWD 110; SEEVR 51 | **SEEVR** | **Yes, from BRDJE.** BRDJE still checked |
+| BRDJE5 | North | the same as SEEVR4 | **SEEVR** | **Yes, from BRDJE.** BRDJE still checked |
+| WILBR1 | Both | MAMEE 131; GLOVE 113; OKUCI 60; BYP 56; WILBR 49 | **SEEVR** (1) | **Yes, from BRDJE.** WILBR and BRDJE checked |
+| BEREE3 | South | POWND 82; BEREE 52 | BEREE | No |
+| WHINY4 | North | the same as BEREE3 | BEREE | No |
+| CQY3 | Both | MLU 254; FZT 91; CQY 60 | **CQY** | **Yes, from BEREE.** BEREE checked by position |
+| YEAGR4 | South | MLU 254; FZT 91; SNOWE 74; CQY 60; YEAGR 41 | YEAGR | No |
+| BOOVE7, SHMPP3 | South; both | BOOVE 43 | BOOVE | No |
+| SOCKK4, ZROBA1 | North; both | BOOVE 43 | BOOVE | No |
+| VKTRY2 | South | KWANA 139; FAWNT 82; VKTRY 42 | VKTRY | No |
+| JOVEM6 | North | the same as VKTRY2 | VKTRY | No |
+| UKW8 | Both | MOOSE 88; UKW 55 | **UKW** | **Yes, from VKTRY.** VKTRY checked by position |
+
+1. **The one exception to the rule.** The last join, WILBR, is 2.1 nm *after* SEEVR. WILBR1
+   passes within 1 nm of SEEVR without naming it. Using SEEVR keeps one meter fix for the
+   whole corner, and WILBR is checked as well, so no join is missed.
+
+**ATC assigned STARs** use their own fix when a pilot has one:
+
+| STAR | Joins | Meter fix |
+|---|---|---|
+| FINGR1 | MAMEE 131; GLOVE 113; MONTE 69; BYP 56; FINGR 42 | FINGR |
+| TILLA3, PAWLZ3 | KNEAD 43 | KNEAD |
+| CAINE2, DAWGZ2 | none: one transition | CAINE |
+| CABBY2, FORNY3 | none: one transition | DODJE |
+| GIBBI2, SHAAM2 | none: a single line | GREGS |
+
+Places where **different** KDFW STARs merge are found and checked too, such as PRIZZ, OUTLN,
+POPSY, GLOKK and COWNE, and closer in CURLE, DIETZ, SILER and TACKE.
+
+## Old, wrong or missing STARs
+
+| What the pilot filed | What the app does |
+|---|---|
+| An old number, such as OZZZI1 | Uses the current one and says so |
+| The STAR for the other landing direction | Uses the one for the same corner in use now, and says so. If the flight is already on a part only the filed STAR has, it stays on it and is spaced at every shared place |
+| No STAR, or one we do not know | Matched by position: a path within 5 nm of a meter fix counts |
+| Nothing that crosses a meter fix | Gets a runway time only, and says so |
+| No usable plan or position | Listed under "Not scheduled" with the reason |
+
+**KATL has no STAR for props or turboprops**, so they usually get a runway time only.
+
+## Charts
+
+| Airport | STARs |
+|---|---|
+| KATL | [CHPPR](https://aeronav.faa.gov/d-tpp/2613/00026CHPPR.PDF), [GLAVN](https://aeronav.faa.gov/d-tpp/2613/00026GLAVN.PDF), [ONDRE](https://aeronav.faa.gov/d-tpp/2613/00026ONDRE.PDF), [OZZZI](https://aeronav.faa.gov/d-tpp/2613/00026OZZZI.PDF), [HOBTT](https://aeronav.faa.gov/d-tpp/2613/00026HOBTT.PDF), [GNDLF](https://aeronav.faa.gov/d-tpp/2613/00026GNDLF.PDF), [JJEDI](https://aeronav.faa.gov/d-tpp/2613/00026JJEDI.PDF), [SITTH](https://aeronav.faa.gov/d-tpp/2613/00026SITTH.PDF) |
+| KDFW | [SEEVR](https://aeronav.faa.gov/d-tpp/2613/06039SEEVR.PDF), [BRDJE](https://aeronav.faa.gov/d-tpp/2613/06039BRDJE.PDF), [WILBR](https://aeronav.faa.gov/d-tpp/2613/06039WILBR.PDF), [BEREE](https://aeronav.faa.gov/d-tpp/2613/06039BEREE.PDF), [WHINY](https://aeronav.faa.gov/d-tpp/2613/06039WHINY.PDF), [CQY](https://aeronav.faa.gov/d-tpp/2613/06039CEDARCREEK.PDF), [YEAGR](https://aeronav.faa.gov/d-tpp/2613/06039YEAGR.PDF), [BOOVE](https://aeronav.faa.gov/d-tpp/2613/06039BOOVE.PDF), [SOCKK](https://aeronav.faa.gov/d-tpp/2613/06039SOCKK.PDF), [SHMPP](https://aeronav.faa.gov/d-tpp/2613/06039SHMPP.PDF), [ZROBA](https://aeronav.faa.gov/d-tpp/2613/06039ZROBA.PDF), [VKTRY](https://aeronav.faa.gov/d-tpp/2613/06039VKTRY.PDF), [JOVEM](https://aeronav.faa.gov/d-tpp/2613/06039JOVEM.PDF), [UKW](https://aeronav.faa.gov/d-tpp/2613/06039BOWIE.PDF), [CAINE](https://aeronav.faa.gov/d-tpp/2613/06039CAINE.PDF), [DAWGZ](https://aeronav.faa.gov/d-tpp/2613/06039DAWGZ.PDF), [FINGR](https://aeronav.faa.gov/d-tpp/2613/00106FINGR.PDF), [CABBY](https://aeronav.faa.gov/d-tpp/2613/06039CABBY.PDF), [FORNY](https://aeronav.faa.gov/d-tpp/2613/06039FORNY.PDF), [TILLA](https://aeronav.faa.gov/d-tpp/2613/06039TILLA.PDF), [PAWLZ](https://aeronav.faa.gov/d-tpp/2613/06039PAWLZ.PDF), [GIBBI](https://aeronav.faa.gov/d-tpp/2613/06039GIBBI.PDF), [SHAAM](https://aeronav.faa.gov/d-tpp/2613/06039SHAAM.PDF) |
 
 ## Not yet verified
 
-- **How close pilots fly to these fixes.** The recorder will show this.
-- **Transition times to the runway.** Most STARs end in vectors, so these must be
-  measured.
-- **The two days before 24 December.** CHPPR1 and GLAVN2 are marked as changed in this
-  cycle; the charts in force until then may differ.
+- **How close pilots fly to these fixes.** Recordings will show this.
+- **Times from the meter fix to the runway.** Most STARs end in vectors. The app assumes the
+  flight joins final 10 nm out, by the shortest sensible path. Ours.
+- **5 nm at the fixes.** The smallest value in the NASA paper. Real ones are not public.
+- **The two days before 24 December.** CHPPR1 and GLAVN2 changed in this cycle.

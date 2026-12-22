@@ -203,6 +203,21 @@ A time is only ever wheels-up. Ready time plus taxi time gives the earliest one.
 
 Taxi default: 10 minutes everywhere (*ours, a guess; measure*).
 
+### As built in milestone 4
+
+| Part | File | What is ours |
+|---|---|---|
+| Places to space at | `network.ts` | All. Found from the FAA data, see [meter-fixes.md](meter-fixes.md) |
+| Which places a flight crosses | `match.ts` | All. By name, then by position |
+| Gaps | `gaps.ts` | At a fix, the slower of the two speeds is used |
+| Exact earliest time | `solve.ts` | The method. Wong's push and recheck gives the same times in 1,500 random cases |
+| Order, freezes, runways | `schedule.ts` | See the choices in section 14 |
+| Final check | `check.ts` | Shares no code with the scheduler |
+| ETA smoothing | `smooth.ts` | An update moves an ETA by 30% of the change. A jump over 60 s must last two updates |
+
+The app gives no time to a flight more than 3 hours out. The scheduler never plans one
+flight to pass another on a leg they share, or at a fix, unless a controller asks.
+
 ## 6. Spacing formulas
 
 **Miles in trail, at meter fixes and flow fixes** (seconds between crossings):
@@ -445,8 +460,11 @@ Made on 22 December 2026:
 | Release window | ±1 minute, **provisional**. The controller can change it. Final choice in milestone 5, from measured errors |
 | Shared schedule | Plan on Cloudflare (option A). Create nothing yet; prototype its usage first |
 | GitHub Pages | On |
+| Meter fixes | Approved as a starting point, editable in the airport files |
+| Joins | All transitions of a STAR are one sequence where they join. SMAWG is the south-west KATL fix. SITTH and JJEDI are one place |
+| Use of STARs | The landing direction in use chooses them. HOBTT and JJEDI are west only; GNDLF and SITTH are east only |
+| Extra spacing for ETA error | None until there is enough data |
 
-| KDFW north-east meter fix | BRDJE, not SEEVR |
 
 Chosen while building milestone 3, without asking. Say if you want any changed:
 
@@ -461,9 +479,17 @@ Chosen while building milestone 3, without asking. Say if you want any changed:
 | Smoothing of ETAs is left to milestone 4 | It matters once times are frozen, and hides errors we want to measure now |
 | Confidence shows reasons, not high, medium or low | Levels need measured errors |
 | Tuning and test days alternate at 12:00 UTC, by date alone | Nobody can move a day after seeing its result |
-| The app still shows KDFW only | KATL needs its airport file, planned for milestone 4 |
 
-Still open:
+Chosen while building milestone 4, without asking. Say if you want any changed:
 
-- **Meter fixes.** Not approved. See the checked table in
-  [meter-fixes.md](meter-fixes.md). Needed before milestone 4.
+| Choice | Why |
+|---|---|
+| KDFW lands on three runways by default, at 85 an hour (76 in IMC) | **Assumption.** No current published rate was found. It is three quarters of an undated four-runway rate |
+| Unknown wake category: 10 nm ahead and behind | The FAA's own text for unknown types. Safe, but costly |
+| 5 nm at fixes, 3 nm at joins inside 30 nm | The smallest value in the NASA paper, and the terminal radar minimum |
+| Change of direction: no landings for 5 minutes, and the lower of the two rates until it is over | Flights must not meet head-on. Real practice varies |
+| A flight changes runway only to land 30 s sooner, or 5 minutes sooner once its order is frozen | Stops needless changes, but a closed runway is left |
+| A frozen flight with a new route keeps its landing time if it can | Others are planned around it |
+| A pop-up that needs more delay than half its time left is marked "needs a hold" | It cannot lose that much by slowing |
+| The schedule is saved in the browser, and used again if under 5 minutes old | A reload must not move frozen times |
+| A change by hand that breaks a rule shows what it breaks first | The controller decides |

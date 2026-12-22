@@ -3,6 +3,16 @@ import { delayOf, landingDelayOf, type AirportConfig, type Arrival, type Slot } 
 import { delay, nextTime, utcSeconds } from './format.ts';
 import type { Change, Metering } from './useMetering.ts';
 
+/** Delay needed before a join that comes before the meter fix. Smaller ones are left out of the notes. Ours. */
+const EARLY_DELAY_SEC = 30;
+
+/** Transitions can join well before the meter fix, so the time there matters first. */
+function earlyJoin(s: Slot): string[] {
+  const fix = s.stops.findIndex((x) => x.point === s.meterFix);
+  const join = s.stops.slice(0, Math.max(0, fix)).find((x) => x.sta - x.eta >= EARLY_DELAY_SEC);
+  return join ? [`Cross ${join.point} at ${utcSeconds(join.sta)}: lose ${delay(join.sta - join.eta)} before it`] : [];
+}
+
 const STATES = { planned: 'Planned', sequenceFrozen: 'Order frozen', frozen: 'Frozen' } as const;
 
 interface Props {
@@ -45,7 +55,7 @@ export function MeterTable({ airport, metering, arrivals, now }: Props) {
               {slots.map((s, i) => {
                 const a = arrivals.get(s.id);
                 const fix = s.stops.find((x) => x.point === s.meterFix);
-                const notes = [...s.warnings, ...(metering.flights.find((f) => f.id === s.id)?.notes ?? [])];
+                const notes = [...s.warnings, ...earlyJoin(s), ...(metering.flights.find((f) => f.id === s.id)?.notes ?? [])];
                 return (
                   <Fragment key={s.id}>
                     <tr className={broken.has(s.id) ? 'broken' : ''}>

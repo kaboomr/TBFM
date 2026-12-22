@@ -64,8 +64,8 @@ node tools/eval/measure.ts --set tuning
 - **What happened:** passing a fix within 3 nm, timed between two reports. Landing is
   passing 200 ft above the field before stopping there. Take-off is passing 80 kt.
 - **What is scored:** ETAs 60, 40, 20, 19 and 10 minutes out, for landing and for the last
-  STAR point 35-60 nm from KDFW or KATL. That ring is where meter fixes will be, but does
-  not use the list awaiting approval.
+  STAR point 35-60 nm from KDFW or KATL. It covers the meter fixes, but does
+  not use the list of them.
 - **What was known then:** only the plan filed at that moment and winds already published.
 - **Baseline:** straight-line distance divided by groundspeed. If our model does not
   beat it, that will be said here.
