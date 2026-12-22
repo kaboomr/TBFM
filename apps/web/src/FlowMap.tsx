@@ -1,6 +1,5 @@
 import { useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { airportPosition, bearingDeg, distanceAt, placeAt, placesNamed, placeText, streamAt, type FlowFlight, type FlowPlan, type FlowRule, type LatLon, type NavData, type Window } from '@tbfm/engine';
-import { isExample } from './useFlows.ts';
 import { useWidth } from './useWidth.ts';
 
 type Point = [x: number, y: number];
@@ -94,7 +93,7 @@ export function FlowMap({ rule, plan, flights, nav, window, now, chosen, onChoos
   return (
     <section aria-label="Map">
       <div className="row head">
-        <h2>Map{isExample(rule) && <span className="count"> of a made-up example</span>}</h2>
+        <h2>Map</h2>
         <span className="row tight">
           <button type="button" aria-label="Zoom in" onClick={() => zoom(1.4)}>+</button>
           <button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.4)}>−</button>

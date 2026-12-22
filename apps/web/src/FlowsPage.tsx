@@ -7,7 +7,7 @@ import { NextRelease } from './NextRelease.tsx';
 import { Shell } from './Shell.tsx';
 import { StreamTimeline } from './StreamTimeline.tsx';
 import { useNow, type FeedState } from './useFeed.ts';
-import { blankRule, isExample, WINDOWS, type Flows, type Preset } from './useFlows.ts';
+import { blankRule, WINDOWS, type Flows, type Preset } from './useFlows.ts';
 import { logTime } from './useMetering.ts';
 import type { NavState } from './useNav.ts';
 
@@ -36,8 +36,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
   const { rules, plan, problems, unclear, window, center } = flows;
   const active = rules.filter((r) => r.active);
-  const titleOf = (r: FlowRule): string => `${r.name}${isExample(r) ? ' (made-up example)' : ''}`;
-  const nameOf = (id: string): string => { const r = rules.find((x) => x.id === id); return r ? titleOf(r) : ''; };
+  const nameOf = (id: string): string => rules.find((r) => r.id === id)?.name ?? '';
   const busy = (r: FlowRule): number => [...(plan?.departures ?? []), ...(plan?.airborne ?? [])].filter((f) => f.crossings.some((c) => c.rule === r.id)).length;
   // Until one is picked, show the one with most flights.
   const shown = active.find((r) => r.id === shownId) ?? active.reduce<Preset | undefined>((most, r) => (!most || busy(r) > busy(most) ? r : most), undefined);
@@ -118,13 +117,12 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
           </select></label>
           {!editing && <button type="button" onClick={() => setEditing(blankRule(`flow-${Math.round(now * 1000)}`, center))}>New flow</button>}
         </div>
-        {listed.some(isExample) && <p className="hint"><b>Flows marked “made-up example” are not real restrictions.</b> We invented them to try the page. Use New flow for a real one.</p>}
         {listed.length === 0 && <p className="empty">No flows saved for {center} yet. Make one with New flow.</p>}
         {listed.map((r) => (
           <div key={r.id} className="rule">
             <label className="check">
               <input type="checkbox" checked={r.active} onChange={() => flows.setRules(rules.map((x) => (x.id === r.id ? { ...x, active: !x.active } : x)), `${r.name}: switched ${r.active ? 'off' : 'on'}`)} />
-              <span>{isExample(r) && <span className="badge">Made-up example</span>}<b>{r.name}</b>{r.owner === center ? '' : ` (${r.owner})`}. {sentence(r)}{r.reason ? `. ${r.reason}` : ''}</span>
+              <span><b>{r.name}</b>{r.owner === center ? '' : ` (${r.owner})`}. {sentence(r)}{r.id.startsWith('example') ? ' (example, not a real restriction)' : ''}{r.reason ? `. ${r.reason}` : ''}</span>
             </label>
             <span className="row">
               <MilesInput key={r.miles} rule={r} onSet={(miles) => flows.setRules(rules.map((x) => (x.id === r.id ? { ...x, miles } : x)), `${r.name}: ${miles} miles in trail`)} />
@@ -187,9 +185,8 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
         <div className="split">
           <div>
             {active.length > 1 && (
-              <label className="pick">Flow on the timeline and map<select value={shown.id} onChange={(e) => setShownId(e.target.value)}>{active.map((r) => <option key={r.id} value={r.id}>{titleOf(r)}, {busy(r)} {busy(r) === 1 ? 'flight' : 'flights'}</option>)}</select></label>
+              <label className="pick">Flow on the timeline and map<select value={shown.id} onChange={(e) => setShownId(e.target.value)}>{active.map((r) => <option key={r.id} value={r.id}>{r.name} ({busy(r)})</option>)}</select></label>
             )}
-            {active.length === 1 && <p className="hint">{isExample(shown) ? <b>{titleOf(shown)}</b> : shown.name}</p>}
             <StreamTimeline key={shown.id} plan={plan} rule={shown} window={window} now={now} chosen={openId} onChoose={(id) => setOpenId(openId === id ? null : id)} onMove={askMove} />
           </div>
           <div>
@@ -354,7 +351,7 @@ function Crossings({ list, nameOf }: { list: RowCrossing[]; nameOf: (id: string)
   const lines = (show: (c: RowCrossing) => ReactNode): ReactNode => list.map((c) => <div key={c.rule}>{show(c)}</div>);
   return (
     <>
-      <td>{lines((c) => <>{utcSeconds(c.at)}<br /><small className="flowName">{nameOf(c.rule)}</small></>)}</td>
+      <td>{lines((c) => <>{utcSeconds(c.at)}<br /><small>{nameOf(c.rule)}</small></>)}</td>
       <td>{lines((c) => gapText(c.ahead))}</td>
       <td>{lines((c) => gapText(c.behind))}</td>
     </>
