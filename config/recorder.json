@@ -1,0 +1,13 @@
+{
+  "arrivalAirports": ["KDFW", "KATL"],
+  "area": {
+    "name": "ZTL",
+    "south": 31.28055555,
+    "north": 37.33194444,
+    "west": -88.34722222,
+    "east": -79.74444444,
+    "marginDeg": 1,
+    "label": "DOCUMENTED",
+    "source": "Outer limits of the ZTL high and low boundaries, FAA NASR ARB_SEG.csv, effective 24 Dec 2026. The 1 degree margin is ours."
+  }
+}
