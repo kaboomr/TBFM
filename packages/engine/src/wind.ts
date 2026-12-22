@@ -31,8 +31,11 @@ const MS_TO_KT = 3600 / 1852;
 
 /** Read a file made by tools/winds/build.py. Throws if it is damaged. */
 export function decodeWinds(file: ArrayBuffer): WindGrid {
-  const size = new DataView(file).getUint32(0, true);
-  const header = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 4, size))) as Omit<WindGrid, 'data'>;
+  const size = file.byteLength > 4 ? new DataView(file).getUint32(0, true) : Infinity;
+  if (size > file.byteLength - 4) throw new Error('The wind file is damaged');
+  const header = JSON.parse(
+    Array.from(new Uint8Array(file, 4, size), (c) => String.fromCharCode(c)).join(''),
+  ) as Omit<WindGrid, 'data'>;
   const data = new Int8Array(file, 4 + size);
   const expected = header.times.length * 3 * header.levels.length * header.nLat * header.nLon;
   if (data.length !== expected) throw new Error('The wind file is damaged');

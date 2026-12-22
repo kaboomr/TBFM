@@ -53,7 +53,11 @@ function descentPath(path: RoutePoint[], toGo: number[], fieldFt: number): [numb
     const nm = toGo[i] ?? 0;
     if (!limit || (limit[0] === null && limit[1] === null) || nm <= lastNm) continue;
     let ft = lastFt + FLIGHT.descentFtPerNm * (nm - lastNm);
-    if (limit[1] !== null) ft = Math.min(ft, limit[1]);
+    if (limit[1] !== null && ft > limit[1]) {
+      // Held down by the limit: level after the fix, then the normal 3 degree path.
+      ft = Math.max(limit[1], lastFt);
+      table.push([lastNm + (ft - lastFt) / FLIGHT.descentFtPerNm, ft]);
+    }
     if (limit[0] !== null) ft = Math.max(ft, limit[0]);
     table.push([nm, ft]);
     [lastNm, lastFt] = [nm, ft];
@@ -113,25 +117,23 @@ export function fly(
         usedStillAir = true;
       }
 
+      const ratio = 1 + (start.speedRatio - 1) * Math.exp(-(t - start.at) / FLIGHT.speedFadeSec);
+      // Highest CAS allowed here. A fast pilot is still taken to slow down for STAR and
+      // approach speeds, but one already above 250 kt low down is taken at their word.
+      let limitKt = alt < FLIGHT.speedLimitFt ? FLIGHT.speedLimitKt * (steady ? 1 : Math.max(1, ratio)) : Infinity;
+      if (!climbing) {
+        for (const [nm, kt] of [...speedLimits, ...terminal.caps]) if (remaining <= nm) limitKt = Math.min(limitKt, kt);
+        if (remaining <= terminal.finalNm) limitKt = Math.min(limitKt, perf.approachKt);
+      }
       let tas: number;
-      if (steady) {
-        tas = start.cruiseTasKt;
-        if (alt < FLIGHT.speedLimitFt) tas = Math.min(tas, casToTas(FLIGHT.speedLimitKt, alt, w.tempK));
-      } else {
+      if (steady) tas = start.cruiseTasKt;
+      else {
         let cas = climbing ? profile.climbCasKt : profile.descentCasKt;
         if (start.departureFt !== null && climbing && alt < start.departureFt + FLIGHT.initialClimbFt) cas = profile.initialCasKt;
-        const ratio = 1 + (start.speedRatio - 1) * Math.exp(-(t - start.at) / FLIGHT.speedFadeSec);
-        cas *= ratio;
-        // Limits come after the ratio: being fast before a limit does not excuse breaking it.
-        if (alt < FLIGHT.speedLimitFt) cas = Math.min(cas, FLIGHT.speedLimitKt * Math.max(1, ratio));
-        if (descending) {
-          for (const [nm, kt] of speedLimits) if (remaining <= nm) cas = Math.min(cas, kt);
-          for (const [nm, kt] of terminal.caps) if (remaining <= nm) cas = Math.min(cas, kt);
-          if (remaining <= terminal.finalNm) cas = Math.min(cas, perf.approachKt);
-        }
-        const mach = (climbing ? profile.climbMach : profile.descentMach) * ratio;
-        tas = Math.min(casToTas(cas, alt, w.tempK), mach * soundKt(w.tempK));
+        const mach = climbing ? profile.climbMach : profile.descentMach;
+        tas = Math.min(casToTas(cas * ratio, alt, w.tempK), mach * ratio * soundKt(w.tempK));
       }
+      if (limitKt < Infinity) tas = Math.min(tas, casToTas(limitKt, alt, w.tempK));
       gs = Math.max(FLIGHT.slowestKt, groundspeed(tas * start.speedFactor, bearingDeg(middle, leg.to.position), w));
       const dt = (3600 * step) / gs;
 

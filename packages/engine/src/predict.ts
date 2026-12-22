@@ -80,7 +80,7 @@ export function remainingRoute(
   if (joined >= 0) return { ahead: points.slice(joined + 1), reason: null };
 
   // Only points past the nearest leg can be ahead, unless the known route has not begun.
-  const start = nearestLeg <= 0 ? 0 : nearestLeg + 1;
+  const start = nearestLeg <= 0 && route.startsLate ? 0 : nearestLeg + 1;
   const course = (p: RoutePoint): number => (trackDeg === null ? 0 : turn(bearingDeg(position, p.position), trackDeg));
   const later = points.map((p, i) => ({ p, i })).slice(start);
   const beforeStart = route.startsLate && nearestLeg <= 0;
@@ -126,7 +126,12 @@ function flyAll(
   const fast = run(perf.profile.fastFactor).crossings;
   const slow = run(perf.profile.slowFactor).crossings;
   return {
-    crossings: normal.crossings.map((c, i) => ({ ...c, earliest: fast[i]?.eta ?? c.eta, latest: slow[i]?.eta ?? c.eta })),
+    crossings: normal.crossings.map((c, i) => ({
+      ...c,
+      // A fast climb covers more ground at low, slow heights, so it can come out slightly later.
+      earliest: Math.min(c.eta, fast[i]?.eta ?? c.eta),
+      latest: Math.max(c.eta, slow[i]?.eta ?? c.eta),
+    })),
     usedStillAir: normal.usedStillAir,
   };
 }
@@ -180,14 +185,24 @@ export function predict(
   const cruising = !mayClimb && phase !== 'descending';
   const cruiseTasKt = cruising && inRange(observedTas, profile.tasRangeKt) ? observedTas : filedTas;
 
-  // In climb and descent, compare with what the model would fly here.
-  const cas = Math.min(mayClimb ? profile.climbCasKt : profile.descentCasKt, altitudeFt < FLIGHT.speedLimitFt ? FLIGHT.speedLimitKt : Infinity);
+  // A STAR speed limit stays in force after its fix is passed.
+  const passed = route.points.slice(0, Math.max(0, route.points.indexOf(ahead[0] ?? { name: '', position })));
+  const limitKt = Math.min(...passed.map((p) => p.limit?.[2] ?? Infinity));
+  const here: RoutePoint = { name: '', position, ...(limitKt < Infinity && { limit: [null, null, limitKt] }) };
+
+  // In climb and descent, compare with what the model would fly here, limits included.
+  // Otherwise a pilot obeying a limit would look slow, and stay slow after it.
+  const cas = Math.min(
+    mayClimb ? profile.climbCasKt : profile.descentCasKt,
+    altitudeFt < FLIGHT.speedLimitFt ? FLIGHT.speedLimitKt : Infinity,
+    ...(mayClimb ? [] : [limitKt, ...data.terminal.caps.filter(([nm]) => left <= nm).map(([, kt]) => kt)]),
+    !mayClimb && left <= data.terminal.finalNm ? perf.approachKt : Infinity,
+  );
   const mach = mayClimb ? profile.climbMach : profile.descentMach;
   const modelTas = Math.min(casToTas(cas, altitudeFt, w.tempK), mach * soundKt(w.tempK));
   const ratio = observedTas / modelTas;
   const speedRatio = !cruising && inRange(ratio, [0.7, 1.3]) ? ratio : 1; // limits are ours
 
-  const here: RoutePoint = { name: '', position };
   const state: FlightState = {
     at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, speedRatio, speedFactor: 1,
   };
