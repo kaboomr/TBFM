@@ -3,7 +3,10 @@
   "name": "Dallas-Fort Worth International",
   "navDataEffective": "2026-12-24",
   "position": {
-    "value": { "lat": 32.89723305, "lon": -97.03769472 },
+    "value": {
+      "lat": 32.89723305,
+      "lon": -97.03769472
+    },
     "label": "DOCUMENTED",
     "source": "FAA NASR APT_BASE.csv, airport reference point, effective 24 Dec 2026"
   },
@@ -11,5 +14,463 @@
     "value": 606.4,
     "label": "DOCUMENTED",
     "source": "FAA NASR APT_BASE.csv, effective 24 Dec 2026"
+  },
+  "runways": {
+    "value": {
+      "13L": {
+        "lat": 32.91133044,
+        "lon": -97.02004111,
+        "trueDeg": 135
+      },
+      "31R": {
+        "lat": 32.89498111,
+        "lon": -97.00084377,
+        "trueDeg": 315
+      },
+      "13R": {
+        "lat": 32.90957563,
+        "lon": -97.08313222,
+        "trueDeg": 139
+      },
+      "31L": {
+        "lat": 32.89026988,
+        "lon": -97.06327647,
+        "trueDeg": 319
+      },
+      "17C": {
+        "lat": 32.91570669,
+        "lon": -97.02597491,
+        "trueDeg": 180
+      },
+      "35C": {
+        "lat": 32.87887877,
+        "lon": -97.02617166,
+        "trueDeg": 0
+      },
+      "17L": {
+        "lat": 32.89832038,
+        "lon": -97.00977861,
+        "trueDeg": 180
+      },
+      "35R": {
+        "lat": 32.8749593,
+        "lon": -97.00990794,
+        "trueDeg": 0
+      },
+      "17R": {
+        "lat": 32.91572211,
+        "lon": -97.0298835,
+        "trueDeg": 180
+      },
+      "35L": {
+        "lat": 32.87889452,
+        "lon": -97.03008022,
+        "trueDeg": 0
+      },
+      "18L": {
+        "lat": 32.91579958,
+        "lon": -97.05073641,
+        "trueDeg": 180
+      },
+      "36R": {
+        "lat": 32.87897144,
+        "lon": -97.05092588,
+        "trueDeg": 0
+      },
+      "18R": {
+        "lat": 32.91581319,
+        "lon": -97.05464552,
+        "trueDeg": 180
+      },
+      "36L": {
+        "lat": 32.87898591,
+        "lon": -97.05483341,
+        "trueDeg": 0
+      }
+    },
+    "label": "DOCUMENTED",
+    "source": "FAA NASR APT_RWY_END.csv, landing thresholds, effective 24 Dec 2026"
+  },
+  "landings": [
+    {
+      "id": "S3",
+      "name": "South: 18R, 17C, 17L",
+      "flow": "south",
+      "runways": [
+        "18R",
+        "17C",
+        "17L"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 85,
+          "IMC": 76
+        },
+        "label": "ASSUMPTION",
+        "source": "Three quarters of the undated four-runway rates 114 and 102. No published three-runway rate was found"
+      }
+    },
+    {
+      "id": "N3",
+      "name": "North: 36L, 35C, 35R",
+      "flow": "north",
+      "runways": [
+        "36L",
+        "35C",
+        "35R"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 85,
+          "IMC": 76
+        },
+        "label": "ASSUMPTION",
+        "source": "Three quarters of the undated four-runway rates 114 and 102. No published three-runway rate was found"
+      }
+    },
+    {
+      "id": "S4",
+      "name": "South: 13R, 18R, 17C, 17L",
+      "flow": "south",
+      "runways": [
+        "13R",
+        "18R",
+        "17C",
+        "17L"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 114,
+          "IMC": 102
+        },
+        "label": "UNVERIFIED",
+        "source": "FAA CAS-A report, date not known. Check against the current rate before relying on it"
+      }
+    },
+    {
+      "id": "N4",
+      "name": "North: 31R, 36L, 35C, 35R",
+      "flow": "north",
+      "runways": [
+        "31R",
+        "36L",
+        "35C",
+        "35R"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 114,
+          "IMC": 102
+        },
+        "label": "UNVERIFIED",
+        "source": "FAA CAS-A report, date not known. Check against the current rate before relying on it. Published for the south; assumed the same for the north"
+      }
+    }
+  ],
+  "rateWindowMin": {
+    "value": 10,
+    "label": "DOCUMENTED",
+    "source": "Wong 2000 p. 7, for DFW"
+  },
+  "stars": {
+    "SEEVR": {
+      "gate": "NE",
+      "flows": [
+        "south"
+      ],
+      "meterFix": "SEEVR",
+      "check": [
+        "BRDJE"
+      ],
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039SEEVR.PDF"
+    },
+    "BRDJE": {
+      "gate": "NE",
+      "flows": [
+        "north"
+      ],
+      "meterFix": "SEEVR",
+      "check": [
+        "BRDJE"
+      ],
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039BRDJE.PDF"
+    },
+    "WILBR": {
+      "gate": "NE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "SEEVR",
+      "check": [
+        "WILBR",
+        "BRDJE"
+      ],
+      "via": {
+        "north": "TOWNN"
+      },
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039WILBR.PDF"
+    },
+    "BEREE": {
+      "gate": "SE",
+      "flows": [
+        "south"
+      ],
+      "meterFix": "BEREE",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039BEREE.PDF"
+    },
+    "WHINY": {
+      "gate": "SE",
+      "flows": [
+        "north"
+      ],
+      "meterFix": "BEREE",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039WHINY.PDF"
+    },
+    "CQY": {
+      "gate": "SE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "CQY",
+      "check": [
+        "BEREE"
+      ],
+      "via": {
+        "south": "DIETZ",
+        "north": "HOWDY"
+      },
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039CEDARCREEK.PDF"
+    },
+    "YEAGR": {
+      "gate": "SE",
+      "flows": [
+        "south"
+      ],
+      "meterFix": "YEAGR",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039YEAGR.PDF"
+    },
+    "BOOVE": {
+      "gate": "SW",
+      "flows": [
+        "south"
+      ],
+      "meterFix": "BOOVE",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039BOOVE.PDF"
+    },
+    "SOCKK": {
+      "gate": "SW",
+      "flows": [
+        "north"
+      ],
+      "meterFix": "BOOVE",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039SOCKK.PDF"
+    },
+    "SHMPP": {
+      "gate": "SW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "BOOVE",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039SHMPP.PDF"
+    },
+    "ZROBA": {
+      "gate": "SW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "BOOVE",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039ZROBA.PDF"
+    },
+    "VKTRY": {
+      "gate": "NW",
+      "flows": [
+        "south"
+      ],
+      "meterFix": "VKTRY",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039VKTRY.PDF"
+    },
+    "JOVEM": {
+      "gate": "NW",
+      "flows": [
+        "north"
+      ],
+      "meterFix": "VKTRY",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039JOVEM.PDF"
+    },
+    "UKW": {
+      "gate": "NW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "UKW",
+      "check": [
+        "VKTRY"
+      ],
+      "via": {
+        "south": "BEWTS",
+        "north": "SILER"
+      },
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039BOWIE.PDF"
+    },
+    "CAINE": {
+      "gate": "NE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "CAINE",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039CAINE.PDF"
+    },
+    "DAWGZ": {
+      "gate": "NE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "CAINE",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039DAWGZ.PDF"
+    },
+    "FINGR": {
+      "gate": "NE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "FINGR",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00106FINGR.PDF"
+    },
+    "CABBY": {
+      "gate": "SE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "DODJE",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039CABBY.PDF"
+    },
+    "FORNY": {
+      "gate": "SE",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "DODJE",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039FORNY.PDF"
+    },
+    "TILLA": {
+      "gate": "SW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "KNEAD",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039TILLA.PDF"
+    },
+    "PAWLZ": {
+      "gate": "SW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "KNEAD",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039PAWLZ.PDF"
+    },
+    "GIBBI": {
+      "gate": "NW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "GREGS",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039GIBBI.PDF"
+    },
+    "SHAAM": {
+      "gate": "NW",
+      "flows": [
+        "south",
+        "north"
+      ],
+      "meterFix": "GREGS",
+      "atcAssigned": true,
+      "source": "https://aeronav.faa.gov/d-tpp/2613/06039SHAAM.PDF"
+    }
+  },
+  "spacing": {
+    "fixNm": {
+      "value": 5,
+      "label": "DOCUMENTED",
+      "source": "Smallest value in NASA TP-2014-218302 p. 4. Real TBFM values are not public"
+    },
+    "terminalNm": {
+      "value": 3,
+      "label": "DOCUMENTED",
+      "source": "FAA JO 7110.65BB para 5-5-4, terminal radar minimum"
+    },
+    "runwayNm": {
+      "value": 3,
+      "label": "DOCUMENTED",
+      "source": "FAA JO 7110.65BB para 5-5-4, terminal radar minimum"
+    },
+    "runwayBufferNm": {
+      "value": 0,
+      "label": "ASSUMPTION",
+      "source": "Added to every runway distance (Wong p. 36). Not set"
+    },
+    "occupancySec": {
+      "value": 0,
+      "label": "ASSUMPTION",
+      "source": "Added to every runway gap (Wong p. 38). Not set"
+    },
+    "extraSec": {
+      "value": 0,
+      "label": "UNVERIFIED",
+      "source": "Extra time at every point for ETA error. Not enough recordings yet to choose a value"
+    },
+    "byPoint": {}
+  },
+  "terminalDelaySec": {
+    "value": 60,
+    "label": "ASSUMPTION",
+    "source": "dTmax. The best value in NASA TP-2014-218302 p. 40 for a 90 s crossing error. To be replaced by a measured value"
+  },
+  "freeze": {
+    "staMin": {
+      "value": 19,
+      "label": "DOCUMENTED",
+      "source": "Typical value for jets, Wong 2000 pp. 8-9"
+    },
+    "sequenceMin": {
+      "value": 5,
+      "label": "DOCUMENTED",
+      "source": "Added to the STA freeze, Wong 2000 pp. 8-9"
+    }
+  },
+  "finalJoinNm": {
+    "value": 10,
+    "label": "ASSUMPTION",
+    "source": "Where undelayed flights are taken to join final"
+  },
+  "terminalRadiusNm": {
+    "value": 30,
+    "label": "ASSUMPTION",
+    "source": "Joins closer in than this use the terminal spacing"
+  },
+  "flowChangeGapMin": {
+    "value": 5,
+    "label": "ASSUMPTION",
+    "source": "No landings between the last on the old runways and the first on the new ones"
   }
 }

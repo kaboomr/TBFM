@@ -1,0 +1,306 @@
+{
+  "icao": "KATL",
+  "name": "Hartsfield-Jackson Atlanta International",
+  "navDataEffective": "2026-12-24",
+  "position": {
+    "value": {
+      "lat": 33.63669961,
+      "lon": -84.427864
+    },
+    "label": "DOCUMENTED",
+    "source": "FAA NASR APT_BASE.csv, airport reference point, effective 24 Dec 2026"
+  },
+  "elevationFt": {
+    "value": 1026.2,
+    "label": "DOCUMENTED",
+    "source": "FAA NASR APT_BASE.csv, effective 24 Dec 2026"
+  },
+  "runways": {
+    "value": {
+      "08L": {
+        "lat": 33.64953438,
+        "lon": -84.43902563,
+        "trueDeg": 90
+      },
+      "26R": {
+        "lat": 33.64954208,
+        "lon": -84.40945391,
+        "trueDeg": 270
+      },
+      "08R": {
+        "lat": 33.64678666,
+        "lon": -84.43836208,
+        "trueDeg": 90
+      },
+      "26L": {
+        "lat": 33.64679477,
+        "lon": -84.40550869,
+        "trueDeg": 270
+      },
+      "09L": {
+        "lat": 33.63470444,
+        "lon": -84.44796686,
+        "trueDeg": 90
+      },
+      "27R": {
+        "lat": 33.63470316,
+        "lon": -84.40890855,
+        "trueDeg": 270
+      },
+      "09R": {
+        "lat": 33.63181338,
+        "lon": -84.44796577,
+        "trueDeg": 90
+      },
+      "27L": {
+        "lat": 33.63182358,
+        "lon": -84.41840083,
+        "trueDeg": 270
+      },
+      "10": {
+        "lat": 33.62027244,
+        "lon": -84.44787705,
+        "trueDeg": 90
+      },
+      "28": {
+        "lat": 33.62028541,
+        "lon": -84.4183155,
+        "trueDeg": 270
+      }
+    },
+    "label": "DOCUMENTED",
+    "source": "FAA NASR APT_RWY_END.csv, landing thresholds, effective 24 Dec 2026"
+  },
+  "landings": [
+    {
+      "id": "W3",
+      "name": "West: 26R, 27L, 28",
+      "flow": "west",
+      "runways": [
+        "26R",
+        "27L",
+        "28"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 132,
+          "Low VMC": 124,
+          "IMC": 110,
+          "Low IMC": 98
+        },
+        "label": "DOCUMENTED",
+        "source": "FAA OIS ATL AAR page, reviewed 05/2026: https://www.fly.faa.gov/ois/static/html/Information/east/ztl/atl/atl_aar.htm"
+      }
+    },
+    {
+      "id": "E3",
+      "name": "East: 08L, 09R, 10",
+      "flow": "east",
+      "runways": [
+        "08L",
+        "09R",
+        "10"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 132,
+          "Low VMC": 124,
+          "IMC": 110,
+          "Low IMC": 98
+        },
+        "label": "DOCUMENTED",
+        "source": "FAA OIS ATL AAR page, reviewed 05/2026: https://www.fly.faa.gov/ois/static/html/Information/east/ztl/atl/atl_aar.htm"
+      }
+    },
+    {
+      "id": "W2",
+      "name": "West: 26R, 27L",
+      "flow": "west",
+      "runways": [
+        "26R",
+        "27L"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 100,
+          "Low VMC": 90,
+          "IMC": 80,
+          "Low IMC": 72
+        },
+        "label": "DOCUMENTED",
+        "source": "FAA OIS ATL AAR page, reviewed 05/2026: https://www.fly.faa.gov/ois/static/html/Information/east/ztl/atl/atl_aar.htm"
+      }
+    },
+    {
+      "id": "E2",
+      "name": "East: 08L, 09R",
+      "flow": "east",
+      "runways": [
+        "08L",
+        "09R"
+      ],
+      "rates": {
+        "value": {
+          "VMC": 100,
+          "Low VMC": 90,
+          "IMC": 80,
+          "Low IMC": 72
+        },
+        "label": "DOCUMENTED",
+        "source": "FAA OIS ATL AAR page, reviewed 05/2026: https://www.fly.faa.gov/ois/static/html/Information/east/ztl/atl/atl_aar.htm"
+      }
+    }
+  ],
+  "rateWindowMin": {
+    "value": 15,
+    "label": "SUBSTITUTE",
+    "source": "No published value for KATL. Wong 2000 uses 15 minutes for Denver"
+  },
+  "stars": {
+    "CHPPR": {
+      "gate": "NW",
+      "flows": [
+        "west",
+        "east"
+      ],
+      "meterFix": "CHPPR",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026CHPPR.PDF"
+    },
+    "GLAVN": {
+      "gate": "NW",
+      "flows": [
+        "west",
+        "east"
+      ],
+      "meterFix": "GLAVN",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026GLAVN.PDF"
+    },
+    "ONDRE": {
+      "gate": "NE",
+      "flows": [
+        "west",
+        "east"
+      ],
+      "meterFix": "STRWY",
+      "check": [
+        "ONDRE"
+      ],
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026ONDRE.PDF"
+    },
+    "OZZZI": {
+      "gate": "NE",
+      "flows": [
+        "west",
+        "east"
+      ],
+      "meterFix": "WINNG",
+      "check": [
+        "OZZZI"
+      ],
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026OZZZI.PDF"
+    },
+    "HOBTT": {
+      "gate": "SW",
+      "flows": [
+        "west"
+      ],
+      "meterFix": "SMAWG",
+      "check": [
+        "HOBTT"
+      ],
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026HOBTT.PDF"
+    },
+    "GNDLF": {
+      "gate": "SW",
+      "flows": [
+        "east"
+      ],
+      "meterFix": "SMAWG",
+      "check": [
+        "GNDLF"
+      ],
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026GNDLF.PDF"
+    },
+    "JJEDI": {
+      "gate": "SE",
+      "flows": [
+        "west"
+      ],
+      "meterFix": "JJEDI",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026JJEDI.PDF"
+    },
+    "SITTH": {
+      "gate": "SE",
+      "flows": [
+        "east"
+      ],
+      "meterFix": "SITTH",
+      "source": "https://aeronav.faa.gov/d-tpp/2613/00026SITTH.PDF"
+    }
+  },
+  "spacing": {
+    "fixNm": {
+      "value": 5,
+      "label": "DOCUMENTED",
+      "source": "Smallest value in NASA TP-2014-218302 p. 4. Real TBFM values are not public"
+    },
+    "terminalNm": {
+      "value": 3,
+      "label": "DOCUMENTED",
+      "source": "FAA JO 7110.65BB para 5-5-4, terminal radar minimum"
+    },
+    "runwayNm": {
+      "value": 3,
+      "label": "DOCUMENTED",
+      "source": "FAA JO 7110.65BB para 5-5-4, terminal radar minimum"
+    },
+    "runwayBufferNm": {
+      "value": 0,
+      "label": "ASSUMPTION",
+      "source": "Added to every runway distance (Wong p. 36). Not set"
+    },
+    "occupancySec": {
+      "value": 0,
+      "label": "ASSUMPTION",
+      "source": "Added to every runway gap (Wong p. 38). Not set"
+    },
+    "extraSec": {
+      "value": 0,
+      "label": "UNVERIFIED",
+      "source": "Extra time at every point for ETA error. Not enough recordings yet to choose a value"
+    },
+    "byPoint": {}
+  },
+  "terminalDelaySec": {
+    "value": 60,
+    "label": "ASSUMPTION",
+    "source": "dTmax. The best value in NASA TP-2014-218302 p. 40 for a 90 s crossing error. To be replaced by a measured value"
+  },
+  "freeze": {
+    "staMin": {
+      "value": 19,
+      "label": "DOCUMENTED",
+      "source": "Typical value for jets, Wong 2000 pp. 8-9"
+    },
+    "sequenceMin": {
+      "value": 5,
+      "label": "DOCUMENTED",
+      "source": "Added to the STA freeze, Wong 2000 pp. 8-9"
+    }
+  },
+  "finalJoinNm": {
+    "value": 10,
+    "label": "ASSUMPTION",
+    "source": "Where undelayed flights are taken to join final"
+  },
+  "terminalRadiusNm": {
+    "value": 30,
+    "label": "ASSUMPTION",
+    "source": "Joins closer in than this use the terminal spacing"
+  },
+  "flowChangeGapMin": {
+    "value": 5,
+    "label": "ASSUMPTION",
+    "source": "No landings between the last on the old runways and the first on the new ones"
+  }
+}

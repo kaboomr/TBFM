@@ -22,6 +22,15 @@ export interface Route {
   startsLate: boolean;
 }
 
+/** How to fly the STAR, once the landing direction is known. */
+export interface StarChoice {
+  /** Use this STAR, by name without its number, in place of the one filed. */
+  star?: string;
+  runway?: string;
+  /** Take the branch through this fix. */
+  via?: string;
+}
+
 /** A point this far out of the way is taken as a wrong match. Ours. */
 const DETOUR = { factor: 3, slackNm: 200 };
 /** A route from abroad whose first known leg is followed by a turn sharper than this starts with a wrong match. Ours. */
@@ -124,10 +133,10 @@ const crossing = (a: string[][] = [], b: string[][] = []): string | undefined =>
 
 /**
  * Turn a filed route into a path. VATSIM approximation: pilots type these by hand,
- * so anything unclear is skipped and noted rather than rejected. The runway is not
- * known, so only the part of a STAR or SID shared by every runway is used.
+ * so anything unclear is skipped and noted rather than rejected. Unless a runway is
+ * given, only the part of a STAR shared by every runway is used.
  */
-export function parseRoute(plan: FlightPlan, nav: NavData): Route {
+export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = {}): Route {
   const notes: string[] = [];
   const destination = airportPosition(nav, plan.arrival);
   if (!destination) return { points: [], star: null, complete: false, notes: ['Destination not in the FAA data'], startsLate: false };
@@ -141,10 +150,12 @@ export function parseRoute(plan: FlightPlan, nav: NavData): Route {
   // Procedures come off each end first.
   const starList = nav.procedures[plan.arrival]?.stars;
   const starAt = words.findLastIndex((w) => findProcedure(starList, w));
-  const star = findProcedure(starList, words[starAt]);
-  if (star) {
+  const filedStar = findProcedure(starList, words[starAt]);
+  const star = (filedStar && choice.star && starList?.[choice.star]) || filedStar;
+  if (filedStar && star) {
     const filed = words[starAt]?.split('/')[0] ?? '';
-    if (filed !== star.code) notes.push(`Filed ${filed}, current is ${star.code}`);
+    if (star !== filedStar) notes.push(`Filed ${filed}, using ${star.code} for this landing direction`);
+    else if (filed !== star.code) notes.push(`Filed ${filed}, current is ${star.code}`);
     // After the STAR there may be a transition written the other way round, or an approach fix.
     const after = words[starAt + 1];
     words.length = starAt;
@@ -207,7 +218,12 @@ export function parseRoute(plan: FlightPlan, nav: NavData): Route {
   }
   const limits = new Map<Token, Limit>();
   if (star) {
-    const body = shared(star.bodies.map((b) => b.points), 'start');
+    const branches = star.bodies.filter(
+      (b) =>
+        (!choice.runway || b.runways.length === 0 || b.runways.includes(choice.runway)) &&
+        (!choice.via || b.points.includes(choice.via)),
+    );
+    const body = shared((choice.runway && branches.length > 0 ? branches : star.bodies).map((b) => b.points), 'start');
     const joined = [...Object.entries(star.transitions).map(([, t]) => [...t, ...body]), body];
     let chain = body;
     const entry = names.at(-1)?.name ?? '';

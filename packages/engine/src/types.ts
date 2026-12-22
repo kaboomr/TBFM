@@ -16,6 +16,35 @@ export interface Sourced<T> {
   source: string;
 }
 
+export interface Threshold extends LatLon {
+  trueDeg: number;
+}
+
+/** One way of landing at an airport. */
+export interface Landing {
+  id: string;
+  name: string;
+  /** Landing direction, matched against `StarConfig.flows`. */
+  flow: string;
+  /** In order of preference when all else is equal. */
+  runways: string[];
+  /** Arrivals per hour by weather. The first is the default. */
+  rates: Sourced<Record<string, number>>;
+}
+
+export interface StarConfig {
+  /** Corner of the airport. A pilot who files the wrong direction is moved to another STAR of the same gate. */
+  gate: string;
+  flows: string[];
+  meterFix: string;
+  /** Points after the meter fix where spacing is checked too. */
+  check?: string[];
+  /** Picks a branch by flow where the FAA data does not list runways. */
+  via?: Record<string, string>;
+  atcAssigned?: boolean;
+  source: string;
+}
+
 export interface AirportConfig {
   icao: string;
   name: string;
@@ -23,6 +52,27 @@ export interface AirportConfig {
   navDataEffective: string;
   position: Sourced<LatLon>;
   elevationFt: Sourced<number>;
+  runways: Sourced<Record<string, Threshold>>;
+  landings: Landing[];
+  rateWindowMin: Sourced<number>;
+  /** By STAR name without its number. */
+  stars: Record<string, StarConfig>;
+  spacing: {
+    fixNm: Sourced<number>;
+    terminalNm: Sourced<number>;
+    runwayNm: Sourced<number>;
+    runwayBufferNm: Sourced<number>;
+    occupancySec: Sourced<number>;
+    extraSec: Sourced<number>;
+    /** Miles at one point, by name. */
+    byPoint: Record<string, number>;
+  };
+  /** Most delay taken between the meter fix and the runway (dTmax). */
+  terminalDelaySec: Sourced<number>;
+  freeze: { staMin: Sourced<number>; sequenceMin: Sourced<number> };
+  finalJoinNm: Sourced<number>;
+  terminalRadiusNm: Sourced<number>;
+  flowChangeGapMin: Sourced<number>;
 }
 
 export interface FlightPlan {
