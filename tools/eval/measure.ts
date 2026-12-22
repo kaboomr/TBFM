@@ -13,7 +13,7 @@ import {
 import { loadNav, loadPerformance } from '../navdata/load.ts';
 import { crossedAt, flownNm, landedAt, seenAt, tookOffAt, type History } from './history.ts';
 import { load, windsFor } from './load.ts';
-import { cell, MIN_FLIGHTS } from './stats.ts';
+import { cell, MIN_FLIGHTS, verdict } from './stats.ts';
 
 const { values: args, positionals } = parseArgs({
   allowPositionals: true,
@@ -25,6 +25,9 @@ const HORIZONS_MIN = [60, 40, 20, 19, 10];
 /** Flown distance within this share of the predicted distance counts as "no apparent ATC delay". Ours. */
 const UNDELAYED = 1.05;
 const AIRPORTS = ['KDFW', 'KATL'];
+/** The provisional margins being checked. */
+const EXTRA_SEC = 20;
+const WINDOW_SEC = 60;
 
 const nav = loadNav();
 const data = loadPerformance();
@@ -107,7 +110,7 @@ for (const h of flights) {
         add('By phase when predicted', `${row} ${x.phase}`, model, baseline);
         if (flownNm(h.reports, x.from, target.actual) <= x.distance * UNDELAYED) add('No apparent ATC delay', row, model, baseline);
       }
-      const key = `${plan.arrival} ${target.name}`;
+      const key = `${plan.arrival} ${target.kind}|${target.name}`;
       neighbours.set(key, [...(neighbours.get(key) ?? []), { actual: target.actual, predict: at }]);
     }
   }
@@ -140,7 +143,7 @@ for (const [key, list] of neighbours) {
     const [pa, pb] = [a.predict(when), b.predict(when)];
     if (!pa || !pb) return;
     const actual = b.actual - a.actual;
-    add('Error in predicted spacing between neighbours, 20 min out', key.startsWith('KDFW') ? 'KDFW' : 'KATL', pb.model - pa.model - actual, pb.baseline - pa.baseline - actual);
+    add('Error in predicted spacing between neighbours, 20 min out', key.split('|')[0] ?? key, pb.model - pa.model - actual, pb.baseline - pa.baseline - actual);
   });
 }
 
@@ -154,3 +157,14 @@ for (const [section, rows] of table) {
     if (c.model.length >= MIN_FLIGHTS) console.log(`  ${pad('', 46)} baseline ${cell(c.baseline)}`);
   }
 }
+
+// The margins. Rules were written in docs/eta.md before any test result was seen.
+const model = (section: string): [string, number[]][] => [...(table.get(section) ?? [])].map(([row, c]) => [row, c.model]);
+console.log(`\n${EXTRA_SEC} s extra spacing: pairs that closed up by no more than ${EXTRA_SEC} s, against the spacing predicted 20 min out`);
+const pairs = model('Error in predicted spacing between neighbours, 20 min out').sort(([a], [b]) => (a < b ? -1 : 1));
+if (pairs.length === 0) console.log('  not enough data (n=0)');
+for (const [row, errors] of pairs) console.log(`  ${pad(row, 46)} ${verdict(errors.filter((e) => e <= EXTRA_SEC).length, errors.length)}`);
+console.log(`\nRelease window: take-off to a fix 15-40 min away, from the real take-off time`);
+const climbs = model('Take-off to a fix 15-40 min away').find(([row]) => row === 'all types')?.[1] ?? [];
+for (const sec of [EXTRA_SEC, WINDOW_SEC]) console.log(`  ${pad(`within ${sec} s either way`, 46)} ${verdict(climbs.filter((e) => Math.abs(e) <= sec).length, climbs.length)}`);
+console.log('  Whether pilots can take off within the window cannot be measured here: nobody was given a release.');

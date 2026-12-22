@@ -7,7 +7,7 @@ import { destination, type PilotReport } from '../../packages/engine/src/index.t
 import { crossedAt, flownNm, landedAt, tookOffAt } from './history.ts';
 import { load } from './load.ts';
 import { setOf } from './sets.ts';
-import { cell, MIN_FLIGHTS, summarise } from './stats.ts';
+import { cell, MIN_FLIGHTS, summarise, verdict, wilson } from './stats.ts';
 
 const FIELD = { lat: 33, lon: -97 };
 const T = Date.UTC(2026, 11, 22, 20) / 1000;
@@ -65,8 +65,18 @@ describe('what really happened', () => {
 describe('figures', () => {
   it('matches a case worked by hand', () => {
     const s = summarise([-30, 10, 20, 40]);
-    expect(s).toMatchObject({ n: 4, mean: 10, mae: 25, p95: 40 });
+    expect(s).toMatchObject({ n: 4, mean: 10, mae: 25, p95: 40, typical: 25, worst: 40 });
+    expect(summarise([-90, 10, 20]).worst).toBe(-90);
     expect(s.rmse).toBeCloseTo(Math.sqrt(750), 9);
+  });
+  it('judges a margin only when the interval is clear of the target', () => {
+    // 90 of 100: the usual worked example of the Wilson interval, 82.6% to 94.5%.
+    expect(wilson(90, 100)[0]).toBeCloseTo(0.826, 3);
+    expect(wilson(90, 100)[1]).toBeCloseTo(0.945, 3);
+    expect(verdict(90, 100)).toContain('DOES NOT HOLD');
+    expect(verdict(96, 100)).toContain('UNDECIDED');
+    expect(verdict(995, 1000)).toContain(': HOLDS');
+    expect(verdict(29, 29)).toBe('not enough data (n=29)');
   });
   it('quotes nothing from too few flights', () => {
     expect(cell(Array.from({ length: MIN_FLIGHTS - 1 }, () => 5))).toBe(`not enough data (n=${MIN_FLIGHTS - 1})`);

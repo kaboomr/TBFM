@@ -73,6 +73,21 @@ node tools/eval/measure.ts --set tuning
   vectors and holds, not speed control.
 - **No figure from fewer than 30 flights** (ours). The tool prints "not enough data".
 
+### Do the two margins hold?
+
+Written on 22 December 2026, before any test-day result was seen.
+
+| Margin | What is counted | Rule |
+|---|---|---|
+| 20 s extra spacing | Neighbours no more than 10 minutes apart at the same fix or airport. How much closer they really were than predicted 20 minutes out | Holds if 95% of pairs close up by no more than 20 s |
+| ±1 minute release window | The window is for the pilot's takeoff time. Nobody has been given a release, so **whether pilots can meet it cannot be measured yet**. We can only measure the ETA error after a real takeoff, which the 20 s has to cover, not the window | Shown for 20 s and 60 s. It informs the choice, but does not settle it |
+
+- The result is "holds" or "does not hold" only when the whole 95% interval is on one side of 95%.
+  Otherwise it is "undecided". The 95% target is ours.
+- These flights were not metered. Controllers and pilots changed speeds for their own reasons, so
+  the figures include that.
+- One evening is one set of weather and traffic. Several are needed before changing a margin.
+
 **The scoring itself was checked** with 40 synthetic flights that fly exactly as the model
 predicts. Errors came out at about 1 s at the fix and 13 s at landing, because landing is
 timed 200 ft up. This tests the tool. It says nothing about real accuracy.
