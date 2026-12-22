@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import type { NavData, PerformanceData } from '../src/index.ts';
+import type { NavData, PerformanceData } from '../../packages/engine/src/index.ts';
 
-const NAV = new URL('../../../apps/web/public/nav/', import.meta.url);
-const CONFIG = new URL('../../../config/performance/', import.meta.url);
+const NAV = new URL('../../apps/web/public/nav/', import.meta.url);
+const CONFIG = new URL('../../config/performance/', import.meta.url);
 const json = (base: URL, name: string): unknown => JSON.parse(readFileSync(new URL(name, base), 'utf8'));
 
 /** The navigation data the app ships, with every airport loaded. For tests and tools. */

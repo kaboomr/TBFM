@@ -4,7 +4,7 @@ import {
   type FlightState, type LatLon, type Prediction, type Route, type RoutePoint, type Track, type Weathered, type WeatherAt,
 } from '../src/index.ts';
 import { pilot, plan, T0 } from './helpers.ts';
-import { loadNav, loadPerformance } from './realnav.ts';
+import { loadNav, loadPerformance } from '../../../tools/navdata/load.ts';
 
 const nav = loadNav();
 const data = loadPerformance();

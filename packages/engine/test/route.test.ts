@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { distanceNm, parseLatLon, parseRoute, type Route } from '../src/index.ts';
 import { plan } from './helpers.ts';
-import { loadNav } from './realnav.ts';
+import { loadNav } from '../../../tools/navdata/load.ts';
 
 const nav = loadNav();
 const parse = (departure: string, arrival: string, route: string): Route => parseRoute(plan({ departure, arrival, route }), nav);
