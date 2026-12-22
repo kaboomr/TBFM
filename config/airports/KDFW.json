@@ -435,9 +435,9 @@
       "source": "Added to every runway gap (Wong p. 38). Not set"
     },
     "extraSec": {
-      "value": 0,
-      "label": "UNVERIFIED",
-      "source": "Extra time at every point for ETA error. Not enough recordings yet to choose a value"
+      "value": 20,
+      "label": "ASSUMPTION",
+      "source": "Provisional. Set by the user on 22 December 2026, from simulations with made-up errors. Revisit when real ETA errors are measured"
     },
     "byPoint": {}
   },

@@ -47,6 +47,26 @@ describe('the checker catches faults put in on purpose', () => {
   });
 });
 
+test('using up the extra time is not reported as too close, but going under the minimum is', () => {
+  const ctx = context(KATL, T0, { extraSec: 20 });
+  const flights = rush(KATL, random(77), 45, 3000, ctx.settings);
+  const good = first(flights, ctx);
+  // A pair with exactly the least planned gap at the runway, and nothing else in doubt.
+  const slot = good.slots.find((s) => s.stops.at(-1)?.whyId && s.stops.at(-1)?.why?.includes('nm behind'));
+  const live = (early: number): number => {
+    const copy = structuredClone(good);
+    for (const s of copy.slots) {
+      s.stops = s.stops.slice(-1).map((x) => ({ ...x, eta: x.sta - (s.id === slot?.id ? early : 0) }));
+    }
+    const last = slot?.stops.at(-1)?.sta ?? 0;
+    return check(copy, [], { ...ctx, now: last - 200 }).live.filter((p) => p.ids[1] === slot?.id).length;
+  };
+  expect(slot).toBeDefined();
+  expect(live(0)).toBe(0);
+  expect(live(18)).toBe(0);
+  expect(live(30)).toBeGreaterThan(0);
+});
+
 test('schedules also pass the 30-second bins of Wong 2000 pp. 36-38', () => {
   for (let seed = 1; seed <= 100; seed++) {
     const ctx = context(KDFW, T0, { landings: [{ id: 'S3', rate: 60, from: null }] });

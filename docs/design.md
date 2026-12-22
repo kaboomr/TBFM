@@ -460,10 +460,11 @@ Made on 22 December 2026:
 | Release window | ±1 minute, **provisional**. The controller can change it. Final choice in milestone 5, from measured errors |
 | Shared schedule | Plan on Cloudflare (option A). Create nothing yet; prototype its usage first |
 | GitHub Pages | On |
-| Meter fixes | Approved as a starting point, editable in the airport files |
+| Meter fixes | Approved, including those moved to the joins, such as SEEVR. Editable in the airport files |
+| KDFW rate | 85 an hour, 76 in IMC. Editable, and marked as an assumption |
 | Joins | All transitions of a STAR are one sequence where they join. SMAWG is the south-west KATL fix. SITTH and JJEDI are one place |
 | Use of STARs | The landing direction in use chooses them. HOBTT and JJEDI are west only; GNDLF and SITTH are east only |
-| Extra spacing for ETA error | None until there is enough data |
+| Extra spacing for ETA error | 20 s between every pair at both airports, **provisional** and adjustable. It comes from simulations with made-up errors. Revisit when real errors are measured |
 
 
 Chosen while building milestone 3, without asking. Say if you want any changed:

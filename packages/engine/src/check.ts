@@ -61,7 +61,8 @@ function neededSec(point: string, lead: Over, trail: Over, which: 'speed' | 'liv
   const isRunway = point.startsWith('RWY ');
   const speed = isRunway ? trail[which] : Math.min(lead[which], trail[which]);
   const seconds = (neededNm(point, lead.cwt, trail.cwt, ctx) / speed) * 3600;
-  return seconds + ctx.settings.extraSec + (isRunway ? ctx.airport.spacing.occupancySec.value : 0);
+  // The extra time is there to be used up by errors, so the live check asks only for the minimum.
+  return seconds + (which === 'speed' ? ctx.settings.extraSec : 0) + (isRunway ? ctx.airport.spacing.occupancySec.value : 0);
 }
 
 /** Runway that this one shares wake with, found from the thresholds. */

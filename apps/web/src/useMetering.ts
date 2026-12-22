@@ -45,11 +45,11 @@ export const defaultLanding = (airport: AirportConfig, id = airport.landings[0]?
 
 /** Callsigns and times only. The feed's names and CIDs never get this far. */
 function start(airport: AirportConfig): State {
-  const settings: Settings = { landings: [defaultLanding(airport)], blocked: [], extraSec: 0 };
+  const settings: Settings = { landings: [defaultLanding(airport)], blocked: [], extraSec: airport.spacing.extraSec.value };
   const fresh: State = { schedule: emptySchedule(0), smoothing: {}, settings, flights: [], log: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(key(airport)) ?? 'null') as (Omit<State, 'flights'> & { version: number }) | null;
-    if (saved?.version !== 1 || !saved.settings.landings.every((l) => airport.landings.some((c) => c.id === l.id))) return fresh;
+    if (saved?.version !== 2 || !saved.settings.landings.every((l) => airport.landings.some((c) => c.id === l.id))) return fresh;
     const recent = Date.now() / 1000 - saved.schedule.at < KEEP_SEC;
     return { ...fresh, settings: saved.settings, ...(recent && { schedule: saved.schedule, smoothing: saved.smoothing, log: saved.log }) };
   } catch {
@@ -137,7 +137,7 @@ export function useMetering(tracker: TrackerState, view: ArrivalsView, etas: Eta
     if (!state.schedule.at) return;
     const { schedule: s, smoothing, log } = state;
     try {
-      localStorage.setItem(key(airport), JSON.stringify({ version: 1, schedule: s, smoothing, settings: state.settings, log: log.slice(0, 50) }));
+      localStorage.setItem(key(airport), JSON.stringify({ version: 2, schedule: s, smoothing, settings: state.settings, log: log.slice(0, 50) }));
     } catch {
       // Full or blocked storage only means a reload starts again.
     }

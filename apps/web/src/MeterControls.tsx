@@ -56,7 +56,7 @@ export function MeterControls({ airport, metering, now }: { airport: AirportConf
           <input type="number" min={1} max={200} value={current.rate} onChange={(e) => setRate(e.target.valueAsNumber)} />
         </label>
         <label>
-          Extra spacing (s)
+          Extra spacing (s), provisional
           <input
             type="number" min={0} max={300} value={settings.extraSec}
             onChange={(e) => {
@@ -70,8 +70,9 @@ export function MeterControls({ airport, metering, now }: { airport: AirportConf
         At most {perWindow} landings in any {windowMin} minutes, {Math.round((perWindow * 60) / windowMin)} per hour.
         {config.rates.label !== 'DOCUMENTED' && <> <b>These rates are not verified:</b> {config.rates.source}.</>}{' '}
         {extraCostSec === null
-          ? 'Extra spacing is off: there are not enough measurements yet to choose a value.'
-          : `The extra spacing adds ${Math.round(extraCostSec)} s to the average landing delay.`}
+          ? ''
+          : `The extra spacing adds ${Math.round(extraCostSec)} s to the average landing delay.`}{' '}
+        {settings.extraSec === 0 ? 'Extra spacing is off, so any ETA error cuts into the spacing.' : 'The extra spacing is a provisional choice, not based on measured errors.'}
       </p>
       <details>
         <summary>Change of direction and closures{next || settings.blocked.length > 0 ? ' (set)' : ''}</summary>

@@ -74,9 +74,10 @@ close to the one ahead. "Early joins" are the joins well before the meter fix.
   close in, already too near another flight, their knock-on effects, and three pairs less
   than half a mile short.
 - **With errors, a valid schedule is not enough.** Around 5% of pairs still end up too
-  close, mostly by under a mile, because nothing is added for error yet.
-- Extra spacing removes most of that, at the cost of more delay. No value is set by default.
-  It must come from measured errors.
+  close, mostly by under a mile, because these runs add nothing for error.
+- Extra spacing removes most of that, at the cost of more delay. **The app now uses 20 s**,
+  provisionally. The first tables above use none, to show the effect of the errors alone.
+  The value must be checked against measured errors.
 
 ## What it does not show
 

@@ -1,6 +1,6 @@
 # Meter fixes and joins: KDFW and KATL
 
-**Status: approved on 22 December 2026 as a starting point**, with the joins below added.
+**Status: approved on 22 December 2026**, including the fixes moved to the joins below.
 Everything is in `config/airports/KDFW.json` and `config/airports/KATL.json`: change a
 file and the app follows it. No code changes are needed.
 
