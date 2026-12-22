@@ -33,23 +33,34 @@ own reason, up to six flights.
 |---|---|
 | Flows | Saved in this browser by center. A flow that is on is listed whichever center you pick. Only ZTL has examples, and they are made up |
 | Next available release | Type a callsign. The time, window, neighbours and reason appear at once |
-| Stream at the place | Flights in the air on the left, departures on the right, then the spacing predicted and needed between each pair, and roughly how many more departures fit |
+| Stop and go | For one departure airport: when to stop, when to resume, and who could go in each gap. Times marked "try" are suggestions |
+| Ladder | What crosses the place, with "now" at the bottom. **Everyone on it is flying or released.** Waiting flights are listed above it |
 | Releases | By departure airport: ready time, release, window, countdown, delay, status and next step |
 | Map | Centers, the place, matching routes and airports. Under each callsign: miles behind the flight ahead now, if it is following it, and predicted at the place |
 
-### Moving a departure
+### Using the ladder
 
-Drag it on the timeline, or select it and use the arrow keys (30 s) or Page Up and Page Down (5 minutes),
-then Enter. Escape cancels.
-
-- Picking a flight shows the gaps it fits in green.
-- Nothing changes until you confirm. The question names any other flight that would move.
+- **Release:** drag a waiting flight into a gap. Or pick it and click a green gap. Or select it, use the arrow keys
+  (30 s) or Page Up and Page Down (5 minutes), then press Enter. "Undo" takes it back.
+- **Move:** drag a released flight to any gap, earlier or later. It asks first, because the pilot already has a time.
+- **Green** is every gap the picked flight fits. **Yellow with a dashed edge** fits only with a window of 30 s each way
+  instead of 1 minute. That flight then gets the smaller window, and the message says so.
 - A time that breaks the spacing is refused, with the reason and the next time that fits.
-- Issued releases of other flights never move.
-- A moved flight goes before others that are waiting. "Back to normal order" undoes that.
+- Gaps start 1 minute from now. Taxi time does not hide any, but you are told if a flight may not be ready that soon.
+
+Beside each pair are the miles predicted, the miles needed, and whether the picked flight fits between them, or how much
+too short the gap is. A gap must be over twice the miles in trail, because the new flight needs its miles on both sides,
+plus 20 s and the release window.
+
+### Example: 30 departures and 3 overflights
+
+KATL to KORD over GLAZR at 20 miles, with 3 overflights on Q118. "Stop and go" gives the last takeoff before each
+overflight and the first one after it. With the window of 1 minute each way, one departure can go about every 5½ minutes, so
+30 take nearly 3 hours. With no window at all it would be about every 3½ minutes.
 
 ## What is approximate
 
+- Stop and go times suit every type waiting, so one that climbs differently may still fit inside a stop.
 - "Room for about 2 more" uses the flow's miles, the speed of the second flight and your release window. A join,
   wake turbulence or a fast follower can leave less room. The release list has the exact answer.
 - The acceptance rate line does not fall when one runway of several closes, because the published

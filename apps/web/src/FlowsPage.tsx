@@ -1,10 +1,11 @@
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { placeText, trailGap, type AirborneRow, type AirportConfig, type DepartureRow, type FlowRule, type Neighbour, type RowCrossing, type Window } from '@tbfm/engine';
 import { FlowForm } from './FlowForm.tsx';
 import { FlowMap } from './FlowMap.tsx';
-import { delay, nextTime, utc, utcSeconds } from './format.ts';
+import { delay, nextTime, utc, utcSeconds, windowText } from './format.ts';
 import { NextRelease } from './NextRelease.tsx';
 import { Shell } from './Shell.tsx';
+import { StopGo } from './StopGo.tsx';
 import { StreamTimeline } from './StreamTimeline.tsx';
 import { useNow, type FeedState } from './useFeed.ts';
 import { blankRule, WINDOWS, type Flows, type Preset } from './useFlows.ts';
@@ -34,6 +35,8 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const [shownId, setShownId] = useState('');
   /** A move the controller has asked for but not confirmed. Worked out again at each update. */
   const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
+  /** The flight just released from the ladder. */
+  const [done, setDone] = useState<{ id: string; callsign: string; at: number; window: Window; until: number } | null>(null);
   const { rules, plan, problems, unclear, window, center } = flows;
   const active = rules.filter((r) => r.active);
   const nameOf = (id: string): string => rules.find((r) => r.id === id)?.name ?? '';
@@ -54,15 +57,29 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const missed = departures.filter((d) => d.missedAt !== null);
   // Spacing problems of an issued flight are listed with its new time instead.
   const faults = problems.filter((p) => !p.ids.some((id) => broken.some((d) => d.id === id)));
+  const lined = (id: string): number | null => flows.line?.departures.find((d) => d.id === id)?.release ?? null;
+  const waiting = departures.filter((d) => d.stage !== 'issued' && d.crossings.some((c) => c.rule === shown?.id)).sort((a, b) => Number(a.stage === 'notReady') - Number(b.stage === 'notReady') || (lined(a.id) ?? Infinity) - (lined(b.id) ?? Infinity));
   const running = active.length > 0 && plan !== null;
-  const trial = asked && running ? flows.tryMove(asked.id, asked.at) : null;
+  const { tryMove } = flows;
+  const trial = useMemo(() => (asked && running ? tryMove(asked.id, asked.at) : null), [asked, running, tryMove]);
   const moving = departures.find((d) => d.id === asked?.id);
-  const askMove = (d: DepartureRow, at: number): void => setAsked({ id: d.id, at });
+  /** Putting a waiting flight on the ladder releases it. One already released has told its pilot a time, so moving it is confirmed first. */
+  const place = (d: DepartureRow, at: number): void => {
+    const found = d.stage === 'issued' ? null : tryMove(d.id, at);
+    if (!found?.exact || !found.row) {
+      setDone(null);
+      setAsked({ id: d.id, at });
+      return;
+    }
+    flows.give(found.row, at, found.window);
+    setAsked(null);
+    setOpenId(null);
+    setDone({ id: d.id, callsign: d.callsign, at, window: found.window, until: now + 30 });
+  };
   const confirmMove = (): void => {
     const to = trial?.row?.release;
     if (!moving || !trial?.row || to == null) return;
-    if (moving.stage === 'issued') flows.give(trial.row, to);
-    else flows.control(moving, { notBefore: to, first: true }, `moved to wheels up ${utcSeconds(to)}`);
+    flows.give(trial.row, to, trial.window);
     setAsked(null);
   };
   const miles = Math.max(0, ...active.map((r) => r.miles)) || 20;
@@ -170,15 +187,21 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
       {trial && moving && asked && (
         <div className={`banner ${trial.exact ? '' : 'bad'}`} role="alert">
           {trial.exact
-            ? <p><b>Move {moving.callsign} to wheels up {utcSeconds(asked.at)}?</b> {crossText(trial.row, nameOf)}</p>
+            ? <p><b>Move {moving.callsign} to wheels up {utcSeconds(asked.at)}, {windowText(trial.window)}?</b> {crossText(trial.row, nameOf)}</p>
             : trial.problems.map((p) => <p key={p}><b>{p}.</b></p>)}
           {trial.row && !trial.exact && <p>{crossText(trial.row, nameOf)}</p>}
           {trial.moved.length > 0 && <p>This also moves {trial.moved.map((x) => `${x.callsign} from ${utcSeconds(x.from)} to ${utcSeconds(x.to)}`).join(', ')}.</p>}
           {moving.stage === 'issued' && <p>{moving.callsign} already has {utcSeconds(moving.release ?? 0)}. You must give the pilot the new time.</p>}
           <div className="row">
-            {trial.row && <button type="button" onClick={confirmMove}>{moving.stage === 'issued' ? 'Give' : 'Move to'} {utcSeconds(trial.row.release ?? 0)}</button>}
+            {trial.row && <button type="button" onClick={confirmMove}>{moving.stage === 'issued' ? 'Give' : 'Release at'} {utcSeconds(trial.row.release ?? 0)}</button>}
             <button type="button" onClick={() => setAsked(null)}>Leave it as it is</button>
           </div>
+        </div>
+      )}
+      {done && done.until > now && departures.some((d) => d.id === done.id && d.stage === 'issued') && (
+        <div className="banner ok" role="status">
+          <b>{done.callsign} released: wheels up {utcSeconds(done.at)}, {windowText(done.window)}.</b> Tell the pilot.{' '}
+          <button type="button" onClick={() => { const d = departures.find((x) => x.id === done.id); if (d) flows.cancel(d); setDone(null); }}>Undo</button>
         </div>
       )}
       {running && shown && (
@@ -187,9 +210,13 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
             {active.length > 1 && (
               <label className="pick">Flow on the timeline and map<select value={shown.id} onChange={(e) => setShownId(e.target.value)}>{active.map((r) => <option key={r.id} value={r.id}>{r.name} ({busy(r)})</option>)}</select></label>
             )}
-            <StreamTimeline key={shown.id} plan={plan} rule={shown} window={window} now={now} chosen={openId} onChoose={(id) => setOpenId(openId === id ? null : id)} onMove={askMove} />
+            <StreamTimeline
+              key={shown.id} plan={flows.ladder ?? plan} waiting={waiting} rule={shown} window={window} tighter={flows.tighter} now={now} chosen={openId}
+              fitsFor={flows.fitsFor} onChoose={(id) => setOpenId(openId === id ? null : id)} onPlace={place}
+            />
           </div>
           <div>
+          <StopGo key={shown.id} flows={flows} rule={shown} now={now} chosen={openId} onChoose={setOpenId} />
           <NextRelease flows={flows} tracker={feed.tracker} now={now} nameOf={nameOf} />
           <section>
             <h2>Releases <span className="count">{departures.length}</span></h2>
@@ -212,7 +239,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                             <td>{d.arrival}</td>
                             <td className="num">{d.readyAt === null ? '–' : utcSeconds(d.readyAt)}</td>
                             <td className="num">
-                              {d.release === null ? 'none' : d.stage === 'notReady' ? <>next {utcSeconds(d.release)}<br /><small>not held</small></> : (
+                              {d.release === null ? 'none' : d.stage === 'notReady' ? <>next {utcSeconds(d.release)}<br /><small>{lined(d.id) === null || lined(d.id) === d.release ? '' : `suggested ${utcSeconds(lined(d.id) ?? 0)}, `}not held</small></> : (
                                 <><b>{utcSeconds(d.release)}</b><br /><small>{utcSeconds(d.release - d.window.earlySec)} to {utcSeconds(d.release + d.window.lateSec)}</small></>
                               )}
                             </td>
@@ -222,7 +249,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                             <td><Next d={d} flows={flows} now={now} /></td>
                             <Crossings list={d.crossings} nameOf={nameOf} />
                           </tr>
-                          {openId === d.id && <tr className="details"><td colSpan={11}><Details d={d} flows={flows} now={now} nameOf={nameOf} onMove={askMove} /></td></tr>}
+                          {openId === d.id && <tr className="details"><td colSpan={11}><Details d={d} flows={flows} now={now} nameOf={nameOf} onMove={place} /></td></tr>}
                         </Fragment>
                       ))}
                     </tbody>
@@ -386,6 +413,8 @@ function Next({ d, flows, now }: { d: DepartureRow; flows: Flows; now: number })
 
 function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Flows; now: number; nameOf: (id: string) => string; onMove: (d: DepartureRow, wheelsUp: number) => void }) {
   const control = flows.flow.controls[d.id] ?? {};
+  const { fitsFor } = flows;
+  const gaps = useMemo(() => fitsFor(d.id)[0]?.ranges ?? [], [fitsFor, d.id]);
   const [ready, setReady] = useState('');
   const [hold, setHold] = useState('');
   const settle = (text: string, use: (t: number) => void) => (e: React.FormEvent): void => {
@@ -425,10 +454,10 @@ function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Fl
           {(control.readyAt !== undefined || control.notBefore !== undefined) && <button type="button" onClick={() => flows.control(d, { readyAt: undefined, notBefore: undefined }, 'not ready, slot given up')}>Not ready after all</button>}
         </div>
       )}
-      {d.openings.length > 1 && (
+      {gaps.length > 0 && (
         <div className="row">
-          <span className="hint">Other gaps it fits:</span>
-          {d.openings.slice(1, 6).map(([from, to]) => (
+          <span className="hint">{d.stage === 'issued' ? 'Move it to another gap:' : 'Release it in a gap:'}</span>
+          {gaps.slice(0, 6).map(([from, to]) => (
             <button key={from} type="button" onClick={() => onMove(d, Math.ceil(from))}>{utcSeconds(from)}{to === Infinity ? ' or later' : ` to ${utcSeconds(to)}`}</button>
           ))}
         </div>

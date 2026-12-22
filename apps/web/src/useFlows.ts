@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import {
-  airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, flowFlights, issue, planReleases, ruleProblems, setRelease, trackReleases, tryMove,
-  type AirportConfig, type DepartureRow, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type MoveTrial, type ReleaseControl, type Route, type TrackerState, type Unclear, type Wake, type Window,
+  airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, fitsFor, flowFlights, issue, lineUp, planReleases, ruleProblems, setRelease, stopAndGo, trackReleases, tryMove,
+  type AirportConfig, type DepartureRow, type Fit, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type MoveTrial, type ReleaseControl, type Route, type StopAndGo, type TrackerState, type Unclear, type Wake, type Window,
 } from '@tbfm/engine';
 import defaults from '../../../config/flows/defaults.json';
 import wake from '../../../config/wake.json';
-import { utcSeconds } from './format.ts';
+import { utcSeconds, windowText } from './format.ts';
 import { PERFORMANCE } from './useEtas.ts';
 import type { Kept, LogEntry, Reserved } from './useMetering.ts';
 import type { NavState } from './useNav.ts';
@@ -76,7 +76,9 @@ function start(): State {
 function reduce(state: State, action: Action): State {
   switch (action.type) {
     case 'update': {
-      const flow = trackReleases(state.flow, action.flights, action.now);
+      const next = trackReleases(state.flow, action.flights, action.now);
+      // Keep the old one if nothing changed, or the whole plan is worked out twice at every update.
+      const flow = JSON.stringify(next) === JSON.stringify(state.flow) ? state.flow : next;
       const lost = Object.keys(state.flow.missed).length < Object.keys(flow.missed).length
         ? action.flights.filter((f) => flow.missed[f.id] !== undefined && state.flow.missed[f.id] === undefined).map((f) => ({ at: action.now, text: `${f.callsign} missed its release. The slot is free` }))
         : [];
@@ -96,6 +98,8 @@ function reduce(state: State, action: Action): State {
 
 export interface Flows extends Saved {
   plan: FlowPlan | null;
+  /** The same with a planned time for everyone who is not ready yet. For showing only. */
+  line: FlowPlan | null;
   unclear: Unclear[];
   /** Every flight a flow covers, with its path, for the map. */
   flights: FlowFlight[];
@@ -112,9 +116,17 @@ export interface Flows extends Saved {
   /** Count an unclear flight, leave it out, or (null) go back to the usual treatment. */
   choose: (flight: Unclear, choice: FlowChoice | null) => void;
   control: (row: { id: string; callsign: string }, change: { [K in keyof ReleaseControl]?: ReleaseControl[K] | undefined }, text: string) => void;
-  /** What moving a departure to another wheels-up time would do. Changes nothing. */
-  tryMove: (id: string, wheelsUp: number) => MoveTrial | null;
-  give: (row: DepartureRow, at: number) => void;
+  /** What giving a departure a wheels-up time would do, with the widest window that fits. Changes nothing. */
+  tryMove: (id: string, wheelsUp: number) => (MoveTrial & { window: Window }) | null;
+  /** Only flights in the air and released ones. */
+  ladder: FlowPlan | null;
+  /** Smaller windows, widest first, for a gap that the usual one does not fit. */
+  tighter: Window[];
+  /** Every wheels-up time a flight could be given, for the usual window and then each tighter one. */
+  fitsFor: (id: string) => Fit[];
+  /** When to stop and resume departures from one airport, and who goes in each gap. */
+  stopAndGo: (rule: string, airport: string) => StopAndGo | null;
+  give: (row: DepartureRow, at: number, window?: Window) => void;
   cancel: (row: DepartureRow) => void;
   /** Find a time over the place for an airborne flight. False if there is none. */
   giveAirborne: (row: { id: string; callsign: string }, rule: string) => boolean;
@@ -173,6 +185,23 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
   const plan = useMemo(() => (ready && traffic ? planReleases(flow, traffic.flights, context) : null), [ready, traffic, flow, context]);
   const problems = useMemo(() => (plan && traffic ? checkFlows(plan, flow, traffic.flights, context) : []), [plan, traffic, flow, context]);
 
+  const line = useMemo(() => (plan && traffic && plan.departures.some((d) => d.stage === 'notReady') ? lineUp(flow, traffic.flights, context) : plan), [plan, traffic, flow, context]);
+  const ladder = useMemo(() => (plan && traffic ? planReleases(flow, traffic.flights.filter((f) => f.airborne || flow.issued[f.id]), context) : null), [plan, traffic, flow, context]);
+  const tighter = useMemo(() => WINDOWS.map(({ earlySec, lateSec }) => ({ earlySec, lateSec })).filter((w) => w.earlySec <= window.earlySec && w.lateSec <= window.lateSec && w.earlySec + w.lateSec < window.earlySec + window.lateSec)
+    .sort((a, b) => b.earlySec + b.lateSec - a.earlySec - a.lateSec), [window]);
+  const fits = useCallback((id: string) => (ready && traffic ? fitsFor(flow, traffic.flights, context, id, [window, ...tighter]) : []), [ready, traffic, flow, context, window, tighter]);
+  const move = useCallback((id: string, wheelsUp: number) => {
+    if (!ready || !traffic) return null;
+    const usual = { ...tryMove(flow, traffic.flights, context, id, wheelsUp, true), window };
+    if (usual.exact) return usual;
+    for (const w of tighter) {
+      const trial = tryMove(flow, traffic.flights, { ...context, window: w }, id, wheelsUp, true);
+      if (trial.exact) return { ...trial, window: w };
+    }
+    return usual;
+  }, [ready, traffic, flow, context, window, tighter]);
+  const stops = useCallback((rule: string, airport: string) => (line && traffic ? stopAndGo(flow, traffic.flights, context, rule, airport, line) : null), [line, traffic, flow, context]);
+
   useEffect(() => {
     try {
       const { at, log, ...rest } = state;
@@ -194,7 +223,7 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
   }, [flow.issued, landings, tracker]);
 
   return {
-    ...state, plan, problems, settled, reserved, unclear: traffic?.unclear ?? [], flights: traffic?.flights ?? [],
+    ...state, plan, line, problems, settled, reserved, unclear: traffic?.unclear ?? [], flights: traffic?.flights ?? [],
     preview: (rule) => {
       if (!nav) return null;
       const wrong = ruleProblems(rule, nav);
@@ -203,7 +232,7 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
     },
     setRules: (next, text) => dispatch({ type: 'set', change: { rules: next }, text }),
     setCenter: (next) => dispatch({ type: 'set', change: { center: next }, text: `Showing the flows of ${next}` }),
-    tryMove: (id, wheelsUp) => (ready && traffic ? tryMove(flow, traffic.flights, context, id, wheelsUp) : null),
+    tryMove: move, stopAndGo: stops, ladder, tighter, fitsFor: fits,
     setWindow: (next, text) => dispatch({ type: 'set', change: { window: next }, text }),
     setTaxi: (next, text) => dispatch({ type: 'set', change: { taxiMin: next }, text }),
     setMetered: (next, text) => dispatch({ type: 'set', change: { metered: next }, text }),
@@ -212,10 +241,10 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
       dispatch({ type: 'choose', key: choiceKey(u.rule, u.id), choice, text: `${u.callsign} ${choice === 'include' ? 'included in' : choice === 'exclude' ? 'left out of' : 'no longer decided for'} ${flow}` });
     },
     control: (row, change, text) => dispatch({ type: 'flow', flow: setRelease(flow, row.id, change), text: `${row.callsign} ${text}` }),
-    give: (row, at) => {
+    give: (row, at, own = window) => {
       const held = at === row.offer ? row.offerLanding : row.landing;
       const landing = held ? { landing: { id: row.id, release: at, ...held } } : {};
-      dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, window, now), text: `${row.callsign} released at ${utcSeconds(at)}`, ...landing });
+      dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, own, now), text: `${row.callsign} released at ${utcSeconds(at)}, window ${windowText(own)}`, ...landing });
     },
     cancel: (row) => dispatch({ type: 'flow', flow: cancelRelease(flow, row.id), text: `${row.callsign} release cancelled` }),
     giveAirborne: (row, rule) => {

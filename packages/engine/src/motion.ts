@@ -166,6 +166,19 @@ export interface SharedPath {
  * are still found. Places near either departure airport or the destination are left out.
  */
 export function sharedPath(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, homes: (LatLon | null)[], destinations: (LatLon | null)[]): SharedPath {
+  // Only places matter, not times, and a path keeps its list of places when it is moved in time.
+  const near = sharedCache.get(a.at) ?? new WeakMap<LatLon[], Map<string, SharedPath>>();
+  sharedCache.set(a.at, near);
+  const known = near.get(b.at) ?? new Map<string, SharedPath>();
+  near.set(b.at, known);
+  const key = JSON.stringify([aCross, bCross, pastNm, homes, destinations]);
+  let path = known.get(key);
+  if (!path) known.set(key, path = findShared(a, b, aCross, bCross, pastNm, homes, destinations));
+  return path;
+}
+const sharedCache = new WeakMap<LatLon[], WeakMap<LatLon[], Map<string, SharedPath>>>();
+
+function findShared(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, homes: (LatLon | null)[], destinations: (LatLon | null)[]): SharedPath {
   const one = sharedFrom(a, b, aCross, bCross, pastNm, homes, destinations);
   const two = sharedFrom(b, a, bCross, aCross, pastNm, homes, destinations);
   const turned = (list: SharedPoint[]): SharedPoint[] => list.map(([x, y]) => [y, x]);
@@ -225,6 +238,27 @@ export interface Shortage {
  * constant speeds. For constant speeds this gives exactly `trailGap`.
  */
 export function shortage(leader: Motion, follower: Motion, shared: SharedPath, swap: boolean, miles: number): Shortage {
+  // Moving either flight in time moves the answer by just as much, so each pair of paths is worked out once.
+  // `later` keeps the list of speeds, and a path flown differently has another.
+  const apart = (follower.time[0] ?? 0) - (leader.time[0] ?? 0);
+  const byLeader = shortageCache.get(shared) ?? new WeakMap<number[], WeakMap<number[], Map<number, Shortage>>>();
+  shortageCache.set(shared, byLeader);
+  const byFollower = byLeader.get(leader.kt) ?? new WeakMap<number[], Map<number, Shortage>>();
+  byLeader.set(leader.kt, byFollower);
+  const known = byFollower.get(follower.kt) ?? new Map<number, Shortage>();
+  byFollower.set(follower.kt, known);
+  // The same two paths are read the other way round when the flights swap places.
+  const key = swap ? -miles : miles;
+  let found = known.get(key);
+  if (!found) {
+    const { sec, nm } = findShortage(leader, follower, shared, swap, miles);
+    known.set(key, found = { sec: sec + apart, nm });
+  }
+  return { sec: found.sec - apart, nm: found.nm };
+}
+const shortageCache = new WeakMap<SharedPath, WeakMap<number[], WeakMap<number[], Map<number, Shortage>>>>();
+
+function findShortage(leader: Motion, follower: Motion, shared: SharedPath, swap: boolean, miles: number): Shortage {
   let worst: Shortage = { sec: -Infinity, nm: 0 };
   const take = (sec: number, nm: number): void => {
     if (sec > worst.sec) worst = { sec, nm };

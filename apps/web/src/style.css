@@ -185,8 +185,10 @@ svg text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .cross { stroke: #338ced; stroke-width: 3; }
 .cross.dep { stroke: #e76624; }
 .cross.assumed, .cross.open { stroke-dasharray: 4 3; }
-.opening { fill: #0aac2333; stroke: #0aac23; }
+.opening { fill: #0aac2333; stroke: #0aac23; cursor: copy; }
+.opening.tight { fill: #f0c35a22; stroke: var(--warn); stroke-dasharray: 4 3; }
 .key.opening { background: #0aac2333; border: 1px solid #0aac23; }
+.key.opening.tight { background: #f0c35a22; border: 1px dashed var(--warn); }
 .ghost { stroke-width: 2; stroke: var(--bad); stroke-dasharray: 6 4; }
 .ghost.ok { stroke: #0aac23; stroke-dasharray: none; }
 .tip { position: absolute; right: 8px; background: var(--bg); border: 1px solid var(--bad); border-radius: 4px; padding: 1px 8px; font-size: 0.875rem; pointer-events: none; }
@@ -229,3 +231,27 @@ svg text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .setup .controls { margin: 0; }
 .split .next { margin-bottom: 16px; }
 .row.head button { margin-left: 4px; }
+.stopgo { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 10px 16px; margin-bottom: 16px; }
+.stopgo .answer { margin: 6px 0; }
+.stopgo .answer strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.stopgo table { width: 100%; }
+.stopgo th, .stopgo td { vertical-align: top; text-align: left; padding: 6px 10px 6px 0; white-space: normal; }
+.stopgo .when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.goText { color: #6fd08c; }
+.stopText { color: var(--bad); }
+.stopgo .bar { position: relative; height: 26px; background: #1d3a28; border: 1px solid var(--line); overflow: hidden; }
+.stopgo .stop { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, #5a2a26 0 6px, #43201d 6px 12px); color: #fff; font-size: 0.75rem; font-weight: 700; text-align: center; line-height: 24px; overflow: hidden; }
+.stopgo .bar i { position: absolute; top: 3px; bottom: 3px; width: 2px; background: var(--text); }
+.stopgo .bar i.mine { width: 4px; background: var(--accent); }
+.stopgo .ends { justify-content: space-between; color: var(--muted); }
+.howMany { display: block; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chip { color: var(--text); background: #26313b; border: 1px solid var(--muted); border-radius: 4px; cursor: pointer; padding: 2px 8px; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.chip[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.tray { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 6px 10px 10px; margin-bottom: 8px; }
+.tray p { margin: 0 0 4px; font-size: 0.875rem; }
+.tray .chips { max-height: 70px; padding: 2px; overflow-y: auto; }
+.tray .chip { cursor: grab; user-select: none; }
+.banner.ok { border-color: #0aac23; background: #14281b; }
+.tl .halo, .tl .lead, .tl .axis, .tl .tick, .tl .cross { pointer-events: none; }
+.chip:hover { border-color: var(--accent); }

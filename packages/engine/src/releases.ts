@@ -516,26 +516,13 @@ const airborneMotion = (planner: Planner, f: FlowFlight): Motion => {
   return sta && match ? slowed(motion, match.nm, Math.max(0, sta.at - timeAt(motion, match.nm))) : motion;
 };
 
-/**
- * Release times for every departure in the active flows, from all airports together
- * (PROMPT.md, release algorithm). VATSIM approximation: the real program is not public.
- *
- * Flights that cannot be delayed go first: airborne ones, then issued releases, then exempt
- * ones. The rest follow by earliest crossing. A flight nobody has called ready is shown the
- * next time available, but holds nothing, so parked flights do not use up the flow.
- */
-export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowContext): FlowPlan {
-  const { now, window } = ctx;
-  const planner = new Planner(state, ctx);
-  const flights = all.filter((f) => planner.matchesOf(f).length > 0 || (state.issued[f.id] && !f.airborne)).sort((a, b) => byText(a.id, b.id));
-
+/** Put in the flights that never move by themselves: those in the air, then issued releases. */
+function placeFixed(planner: Planner, flights: FlowFlight[]): void {
+  const { state, ctx: { now } } = planner;
   for (const f of flights) {
     if (f.airborne) planner.placed.push({ flight: f, motion: airborneMotion(planner, f), window: AIRBORNE, takeoff: state.tookOff[f.id]?.at ?? null, fixed: true });
   }
-  const rows: Outcome[] = [];
-  const ground = flights.filter((f) => !f.airborne);
-
-  for (const f of ground) {
+  for (const f of flights.filter((x) => !x.airborne)) {
     const issued = state.issued[f.id];
     if (!issued) continue;
     // Once the release has passed, only the rest of the window is left.
@@ -550,6 +537,25 @@ export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowConte
       if (fit) side.place(flight, fit);
     }
   }
+}
+
+/**
+ * Release times for every departure in the active flows, from all airports together
+ * (PROMPT.md, release algorithm). VATSIM approximation: the real program is not public.
+ *
+ * Flights that cannot be delayed go first: airborne ones, then issued releases, then exempt
+ * ones. The rest follow by earliest crossing. A flight nobody has called ready is shown the
+ * next time available, but holds nothing, so parked flights do not use up the flow. Those named
+ * in `inLine` do hold one, after everybody who is ready.
+ */
+export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowContext, inLine: ReadonlySet<string> = new Set()): FlowPlan {
+  const { now, window } = ctx;
+  const planner = new Planner(state, ctx);
+  const flights = all.filter((f) => planner.matchesOf(f).length > 0 || (state.issued[f.id] && !f.airborne)).sort((a, b) => byText(a.id, b.id));
+
+  placeFixed(planner, flights);
+  const rows: Outcome[] = [];
+  const ground = flights.filter((f) => !f.airborne);
 
   const readiness = (f: FlowFlight): { from: Sec; ready: boolean } => {
     const c = state.controls[f.id] ?? {};
@@ -574,7 +580,7 @@ export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowConte
   for (const w of waiting) {
     const { f } = w;
     const found = planner.solve(f, w.from);
-    if (found && w.ready) {
+    if (found && (w.ready || inLine.has(f.id))) {
       planner.placed.push(found.placed);
       if (found.arrival) planner.sides.get(f.arrival)?.place(found.arrival.flight, found.arrival.fit);
     }
@@ -740,11 +746,12 @@ export interface MoveTrial {
 /**
  * What happens if a controller moves a departure to another wheels-up time, such as by dragging
  * it to another gap. Nothing is changed. The answer never breaks the spacing: if the time does
- * not fit, it is the next one that does. Ours.
+ * not fit, it is the next one that does. `sooner` lets the controller put it before its usual taxi
+ * time, which is only a guess. Ours.
  */
-export function tryMove(state: FlowState, all: FlowFlight[], ctx: FlowContext, id: string, wanted: Sec): MoveTrial {
+export function tryMove(state: FlowState, all: FlowFlight[], ctx: FlowContext, id: string, wanted: Sec, sooner = false): MoveTrial {
   const before = planReleases(state, all, ctx);
-  const held = setRelease(cancelRelease(state, id), id, { notBefore: wanted, first: true });
+  const held = setRelease(cancelRelease(state, id), id, { notBefore: wanted, first: true, ...(sooner && { readyAt: ctx.now, taxiMin: 0 }) });
   const after = planReleases(held, all, ctx);
   const found = after.departures.find((d) => d.id === id);
   const row = found && found.release !== null ? found : null;
@@ -761,4 +768,116 @@ export function tryMove(state: FlowState, all: FlowFlight[], ctx: FlowContext, i
       ? [{ callsign: d.callsign, from: old.release, to: d.release }] : [];
   });
   return { row, exact, problems, moved, state: held };
+}
+
+/** The plan as if everyone on the ground were ready after taxi, those really ready first. Holds nothing. Ours. */
+export const lineUp = (state: FlowState, all: FlowFlight[], ctx: FlowContext): FlowPlan => planReleases(state, all, ctx, new Set(all.filter((f) => !f.airborne).map((f) => f.id)));
+
+/** Wheels-up times when no departure from an airport may go, because of traffic it cannot move. */
+export interface DepartureStop {
+  /** The last takeoff before it. */
+  from: Sec;
+  /** The first takeoff after it. */
+  to: Sec;
+  because: { id: string; callsign: string; at: Sec }[];
+}
+
+export interface StopAndGo {
+  airport: string;
+  rule: string;
+  /** In order, and never overlapping. */
+  stops: DepartureStop[];
+  /** Everyone from this airport still on the ground, in order of release. From `lineUp`. */
+  line: DepartureRow[];
+  /** Usual time between two departures in a row, window included. Null with fewer than two in a gap. */
+  everySec: number | null;
+}
+
+/**
+ * When to stop and resume departures from one airport for one flow, and who goes in each gap.
+ * The stops come from flights in the air and releases issued elsewhere, and cover every waiting
+ * departure: a flight that climbs or cruises differently may still fit inside one. The line is an
+ * ordinary release plan. Ours: the real program does not show this in any document we have.
+ */
+export function stopAndGo(state: FlowState, all: FlowFlight[], ctx: FlowContext, ruleId: string, airport: string, lined = lineUp(state, all, ctx)): StopAndGo {
+  const planner = new Planner({ ...state, tookOff: {} }, { ...ctx, rules: ctx.rules.filter((r) => r.id === ruleId) });
+  const covered = all.filter((f) => planner.matchesOf(f).length > 0).sort((a, b) => byText(a.id, b.id));
+  const ground = covered.filter((f) => !f.airborne && f.departure === airport);
+  for (const f of covered) {
+    if (f.departure === airport) continue;
+    const issued = state.issued[f.id];
+    if (f.airborne) planner.placed.push({ flight: f, motion: airborneMotion(planner, f), window: AIRBORNE, takeoff: null, fixed: true });
+    else if (issued) planner.placed.push({ flight: f, motion: f.path(issued.at), window: issued, takeoff: issued.at, fixed: true });
+  }
+  const from = ctx.now + RELEASE.leadSec;
+  const single = new Map<string, DepartureStop>();
+  const waiting = ground.filter((f) => !state.issued[f.id]);
+  // Flights with the same wake, route length, speed, height and time at the place fly alike, so one stands for all.
+  const alike = new Map((waiting.length > 0 ? waiting : ground).toReversed().map((f) => [
+    JSON.stringify([f.cwt, f.arrival, state.controls[f.id]?.runway, f.matches.map((m) => [m.rule, m.nm, m.at, m.groundspeedKt, m.altitudeFt, m.streams, m.exempt])]), f,
+  ]));
+  for (const f of alike.values()) {
+    const blocked = (at: Sec): Forbidden[] => planner.forbidden({ flight: f, motion: f.path(at), window: ctx.window, takeoff: at, fixed: false }, at, ctx.window, true);
+    for (const first of blocked(from)) {
+      // Fly it again near the stop itself, because the winds there may be different.
+      const x = Math.abs(first.before - from) > RELEASE.refreshSec ? (blocked(first.before).find((y) => y.otherId === first.otherId) ?? first) : first;
+      const other = planner.placed.find((p) => p.flight.id === x.otherId);
+      const match = other?.flight.matches.find((m) => m.rule === ruleId);
+      if (!other || !match || x.before <= from) continue;
+      const known = single.get(other.flight.id);
+      const because = [{ id: other.flight.id, callsign: nameOf(other.flight) ?? '', at: timeAt(other.motion, match.nm) }];
+      single.set(other.flight.id, { from: Math.min(known?.from ?? Infinity, Math.floor(x.after)), to: Math.max(known?.to ?? -Infinity, Math.ceil(x.before)), because });
+    }
+  }
+  const stops: DepartureStop[] = [];
+  for (const s of [...single.values()].sort((a, b) => a.from - b.from || a.to - b.to)) {
+    const last = stops.at(-1);
+    if (!last || s.from >= last.to) stops.push(s);
+    else {
+      last.to = Math.max(last.to, s.to);
+      last.because = [...last.because, ...s.because].sort((a, b) => a.at - b.at);
+    }
+  }
+  const line = lined.departures
+    .filter((d) => d.departure === airport && d.release !== null && d.crossings.some((c) => c.rule === ruleId));
+  const apart = line.slice(1).flatMap((d, i) => {
+    const [a, b] = [line[i]?.release ?? 0, d.release ?? 0];
+    return stops.some((s) => s.from < b && s.to > a) ? [] : [b - a];
+  }).sort((a, b) => a - b);
+  return { airport, rule: ruleId, stops, line, everySec: apart[apart.length >> 1] ?? null };
+}
+
+export interface Fit {
+  window: Window;
+  /** Wheels-up times, earliest first. */
+  ranges: Range[];
+  /** For each flight already there: the last wheels-up ahead of it, and the first behind it. */
+  beside: Record<string, { ahead: Sec; behind: Sec }>;
+}
+
+/**
+ * Every wheels-up time a flight could be given among the flights in the air and the releases
+ * already issued, before or after its present one, for each window asked about. Slots that are only
+ * held are left out, because they move. Taxi time is left to the controller. A landing time, if
+ * arrivals are metered too, is only checked by `tryMove`. Ours.
+ */
+export function fitsFor(state: FlowState, all: FlowFlight[], ctx: FlowContext, id: string, windows: Window[]): Fit[] {
+  const without = cancelRelease(state, id);
+  const f = all.find((x) => x.id === id);
+  if (!f || f.airborne) return [];
+  const from = ctx.now + RELEASE.leadSec;
+  return windows.map((window) => {
+    const planner = new Planner(without, { ...ctx, window });
+    placeFixed(planner, all.filter((x) => x.id !== id && (planner.matchesOf(x).length > 0 || (without.issued[x.id] && !x.airborne))));
+    const rules = (at: Sec): Forbidden[] => planner.forbidden({ flight: f, motion: f.path(at), window, takeoff: at, fixed: false }, at, window, true);
+    // Paths flown again near each time, because winds there may differ.
+    const near = rules(from).map((x) => (x.after - from > RELEASE.refreshSec ? (rules(Math.floor(x.after)).find((y) => y.otherId === x.otherId && y.rule === x.rule) ?? x) : x));
+    const beside: Fit['beside'] = {};
+    for (const x of near) {
+      if (x.otherId === undefined) continue;
+      const known = beside[x.otherId];
+      beside[x.otherId] = { ahead: Math.min(known?.ahead ?? Infinity, x.after), behind: Math.max(known?.behind ?? -Infinity, x.before) };
+    }
+    return { window, ranges: allowed([[from, Infinity]], near), beside };
+  });
 }

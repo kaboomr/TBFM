@@ -30,3 +30,9 @@ export function nextTime(text: string, now: Sec): Sec | null {
 
 /** A time or delay to the nearest 10 seconds, or as it is. For showing only: every check uses the exact time. */
 export const coarse = (seconds: number, to10: boolean): number => (to10 ? Math.round(seconds / 10) * 10 : seconds);
+
+/** A release window, such as "±30 s" or "2 min early to 1 min late". */
+export function windowText({ earlySec, lateSec }: { earlySec: number; lateSec: number }): string {
+  const one = (sec: number): string => (sec % 60 === 0 && sec > 0 ? `${sec / 60} min` : `${sec} s`);
+  return earlySec === lateSec ? `±${one(earlySec)}` : `${one(earlySec)} early to ${one(lateSec)} late`;
+}
