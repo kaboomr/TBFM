@@ -1,0 +1,49 @@
+name: Deploy to Pages
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # Refreshes the copy of VATSIM's status file, which browsers cannot read directly.
+    - cron: '23 9 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+  deploy:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Add VATSIM's data address
+        run: |
+          set -o pipefail
+          if curl -fsS --retry 3 --max-time 20 https://status.vatsim.net/status.json |
+            jq -e '{data: {v3: .data.v3}} | select(.data.v3 | length > 0)' > status.tmp; then
+            mv status.tmp apps/web/dist/vatsim-status.json
+          else
+            echo '::warning::VATSIM status file not available. The app will use its built-in address.'
+          fi
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: apps/web/dist
+      - id: deploy
+        uses: actions/deploy-pages@v5
