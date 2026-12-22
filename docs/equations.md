@@ -362,8 +362,9 @@ which leaves only 17.5 nm ✔
     TAS = sqrt( 7RΘ * [ ( (1/δ) * { (1 + CAS² / (7RΘs))^3.5 − 1 } + 1 )^(2/7) − 1 ] )
 
 R = 287.05287 J/(kg·K), Θ = air temperature in K, Θs = 288.15 K, δ = pressure
-ratio, speeds in m/s. Secondary source. To be tested against standard-atmosphere
-values in milestone 3.
+ratio, speeds in m/s. Secondary source. Tested in `packages/engine/test/atmosphere.test.ts`:
+CAS equals TAS at sea level, and at low speed it matches the density rule
+TAS = CAS / sqrt(σ). The atmosphere matches ICAO values at 0, 11 and 20 km.
 
 ## Please check
 

@@ -15,14 +15,15 @@ An open-source web app for virtual controllers, using live VATSIM traffic:
 
 **Live: <https://kaboomr.github.io/TBFM/>**
 
-Milestone 2 of 8: a live list of KDFW arrivals with simple ETAs, and a traffic
-recorder. **Do not meter with these times.** The simple ETA is straight-line distance
-divided by current groundspeed. It ignores the route, wind and speed changes, and its
-error has not been measured. Metering starts in milestone 4.
+Milestone 3 of 8: live KDFW arrivals with ETAs that follow the filed route, STAR limits
+and forecast winds, and a traffic recorder. Click a callsign to see its time at each
+point. **Do not meter with these times.** Their error has not been measured yet, and climb
+and descent speeds are still our guesses. Metering starts in milestone 4.
 
 | Document | What it is |
 |---|---|
 | [docs/design.md](docs/design.md) | Plan, architecture, formulas, how stacks are prevented, open decisions |
+| [docs/eta.md](docs/eta.md) | How ETAs are made, what is approximate, and measured error |
 | [docs/equations.md](docs/equations.md) | Equations, tables and worked examples from the two NASA papers |
 | [docs/meter-fixes.md](docs/meter-fixes.md) | Proposed KDFW and KATL meter fixes, **awaiting approval** |
 | [PROMPT.md](PROMPT.md) | The full brief |
@@ -63,6 +64,11 @@ These are not in the repository. Put them in `docs/sources/`:
 
 ## Data and licence
 
-Traffic is from [VATSIM](https://vatsim.dev/api/data-api/). Airport data is from the
-[FAA NASR subscription](https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/).
+Traffic is from [VATSIM](https://vatsim.dev/api/data-api/). Airports, routes
+and STAR limits are from the FAA
+[NASR subscription](https://www.faa.gov/air_traffic/flight_info/aeronav/aero_data/NASR_Subscription/)
+and [CIFP](https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/cifp/download/),
+which carries error notices for its users. Winds are from
+[NOAA RAP](https://registry.opendata.aws/noaa-rap/). Aircraft approach speeds are from the FAA
+aircraft characteristics database.
 The code is under the [MIT licence](LICENSE).

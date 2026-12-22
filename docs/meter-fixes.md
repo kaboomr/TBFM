@@ -1,6 +1,8 @@
 # Proposed meter fixes: KDFW and KATL
 
 **Status: proposal, not approved. Nothing uses these yet.** Needed before milestone 4.
+The change to BRDJE in the KDFW north-east was agreed on 22 December 2026. The rest of
+the table is still to be approved.
 
 Real TBFM meter fix lists are not public. These are our substitute. Every fix and
 STAR below was checked against two FAA sources of the same cycle, **2613, effective

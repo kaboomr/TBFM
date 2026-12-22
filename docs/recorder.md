@@ -20,8 +20,14 @@ replaced by a newer one, and nothing is lost.
 **Stop:** delete the `RECORDER` variable, then cancel the run in progress. What it has
 recorded so far is still saved.
 
-**Get the files:** open a finished run and download its `recording-...` files. They
-are kept for 90 days. Unzip them into `data/recordings/`, which git ignores.
+**Get the files:** they are kept for 90 days. With the GitHub CLI installed and signed in:
+
+```bash
+python3 tools/recorder/fetch.py
+```
+
+Or open a finished run, download its `recording-...` files and unzip them into
+`data/recordings/`, which git ignores.
 
 Good to know:
 

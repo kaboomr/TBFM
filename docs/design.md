@@ -2,7 +2,7 @@
 
 For flight simulation only. Unofficial; not affiliated with the FAA or VATSIM.
 
-**Status:** milestone 2. Section 14 lists decisions made and still open. Equation numbers refer to [equations.md](equations.md).
+**Status:** milestone 3. Section 14 lists decisions made and still open. Equation numbers refer to [equations.md](equations.md).
 
 **Labels:** *Paper* = from the NASA papers. *FAA* = from an FAA source. *Ours* = our
 own substitute, never shown as real TBFM behaviour. *Measure* = a temporary value
@@ -33,7 +33,9 @@ Settings    ─┘                    └── measured errors and times (recor
 | `apps/web` | React UI only |
 | `tools/navdata` | FAA CIFP and NASR to compact JSON |
 | `tools/winds` | NOAA RAP to compact snapshots |
+| `tools/performance` | FAA aircraft database to compact JSON |
 | `tools/recorder` | Anonymised recordings and replay |
+| `tools/eval` | ETA error against what flights did; [eta.md](eta.md) |
 | `tools/sim` | Closed-loop simulation |
 | `config/airports`, `config/flows` | Settings, each value with `source` and `label` |
 
@@ -443,6 +445,23 @@ Made on 22 December 2026:
 | Release window | ±1 minute, **provisional**. The controller can change it. Final choice in milestone 5, from measured errors |
 | Shared schedule | Plan on Cloudflare (option A). Create nothing yet; prototype its usage first |
 | GitHub Pages | On |
+
+| KDFW north-east meter fix | BRDJE, not SEEVR |
+
+Chosen while building milestone 3, without asking. Say if you want any changed:
+
+| Choice | Why |
+|---|---|
+| Each STAR and SID uses only the part shared by all runways | The runway is not in the feed. Guessing it could put a flight on the wrong path |
+| Airways and STARs from NASR, altitude and speed limits from CIFP | The CIFP leaves out some DFW STARs, such as WILBR1 |
+| Winds on a 1 degree grid, 14 levels, 0.6 MB | Within about 2 m/s of the NOAA global model, and small enough to load quickly. The hourly run publishes the site again |
+| If NOAA fails, the last winds stay up with their time | Old winds, clearly marked, beat none |
+| Climb and speed profiles by engine kind, not by type | No public table that we may use covers types. Recordings will replace them |
+| Unknown types fly as a jet, and are marked | Most airline traffic is jets |
+| Smoothing of ETAs is left to milestone 4 | It matters once times are frozen, and hides errors we want to measure now |
+| Confidence shows reasons, not high, medium or low | Levels need measured errors |
+| Tuning and test days alternate at 12:00 UTC, by date alone | Nobody can move a day after seeing its result |
+| The app still shows KDFW only | KATL needs its airport file, planned for milestone 4 |
 
 Still open:
 

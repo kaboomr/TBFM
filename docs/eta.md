@@ -1,0 +1,79 @@
+# ETAs: how they are made, and how good they are
+
+**Measured error: none yet.** There are not enough recordings. No accuracy figure may be
+quoted until `tools/eval/measure.ts` prints one from test recordings.
+
+For flight simulation only.
+
+## How an ETA is made
+
+One function, `predict`, serves every screen. `predictFromTakeoff` is the same code for a
+flight still on the ground, starting at wheels-up, never at the gate.
+
+1. **Route** (`route.ts`). SID, airways, fixes, lat/lon points and STAR are turned into a
+   list of points, using FAA NASR data. STAR altitude and speed limits come from the FAA
+   CIFP. What cannot be read is skipped and listed as a reason for low confidence.
+2. **Where on the route** (`predict.ts`). Within 5 nm of a leg and flying along it: on
+   route. Pointing within 4 degrees of a later fix: taken as cleared direct. Otherwise it
+   rejoins ahead, marked "Off route".
+3. **Height** (`trajectory.ts`). Climb at the rate for its kind of engine, cruise, then a
+   3 degree descent bent to meet the STAR limits.
+4. **Speed.** Calibrated airspeed or Mach to true airspeed (E8 in
+   [equations.md](equations.md)), 250 kt below 10,000 ft, STAR limits, slower near the
+   airport, then the FAA approach speed.
+5. **Wind** (`wind.ts`). NOAA RAP, updated hourly. The angle between wind and track gives
+   groundspeed. Distance divided by groundspeed, added up step by step, gives the time at
+   every point.
+6. **Correction.** In cruise, the airspeed is worked out from the observed groundspeed and
+   the wind here, and kept to the start of descent. In climb and descent the difference
+   from the model fades over about 10 minutes.
+
+## What is approximate
+
+| Item | Status |
+|---|---|
+| Climb rates, climb, cruise and descent speeds | **Our guesses**, one set each for jets, turboprops and pistons, in `config/performance/profiles.json`. Any one type may be well off |
+| Approach speed | FAA database, at maximum landing weight. Lighter flights are slower |
+| Slowing near the airport | Our guess: 210 kt within 25 nm, 180 within 12, approach speed within 5 |
+| Last STAR point to the runway | A straight line to the airport. The runway is not known, and most STARs end in vectors. **Landing ETAs will be too early** when flights are vectored; fix ETAs do not have this problem |
+| Earliest and latest times | The same path flown 4-5% faster and 10-15% slower. Ours. They leave out shortcuts, vectors and holding |
+| Winds | Real forecast. A pilot's simulator may use other weather, or none |
+| Winds outside North America | Not covered. The present groundspeed is kept, and the flight is marked |
+| Wind more than 12 hours ahead | The last forecast hour is used |
+| Routes outside the US | FAA data only, so the route starts at the first point it knows |
+| VATSIM altitude | Taken as pressure altitude |
+| Step climbs, reduced speed by ATC, holding | Not modelled |
+
+"No reasons for low confidence" means only that nothing looked wrong. It is not a
+measured accuracy.
+
+## How error is measured
+
+```bash
+python3 tools/recorder/fetch.py
+```
+
+```bash
+node tools/eval/measure.ts --set tuning
+```
+
+- **Two sets that never mix.** Days run from 12:00 UTC and alternate between tuning and
+  test, fixed by the date (`tools/eval/sets.ts`). The profiles may be changed only by
+  looking at tuning days. Look at test days only to report a result.
+- **What happened:** passing a fix within 3 nm, timed between two reports. Landing is
+  passing 200 ft above the field before stopping there. Take-off is passing 80 kt.
+- **What is scored:** ETAs 60, 40, 20, 19 and 10 minutes out, for landing and for the last
+  STAR point 35-60 nm from KDFW or KATL. That ring is where meter fixes will be, but does
+  not use the list awaiting approval.
+- **What was known then:** only the plan filed at that moment and winds already published.
+- **Baseline:** straight-line distance divided by groundspeed. If our model does not
+  beat it, that will be said here.
+- **"No apparent ATC delay":** flew no more than 5% further than predicted. This catches
+  vectors and holds, not speed control.
+- **No figure from fewer than 30 flights** (ours). The tool prints "not enough data".
+
+## Results
+
+| Date | Set | Flights | Result |
+|---|---|---|---|
+| 22 Dec 2026 | both | 15 in 0.1 h | Not enough data |
