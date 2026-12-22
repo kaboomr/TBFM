@@ -39,6 +39,8 @@ function explain(e: unknown): string {
   if (!(e instanceof Error)) return 'unknown error';
   if (e.name === 'TimeoutError') return 'no answer in 12 seconds';
   if (e instanceof TypeError) return 'could not connect';
+  // The browser's own message quotes the feed, which contains real names.
+  if (e instanceof SyntaxError) return 'the reply was not valid data';
   return e.message;
 }
 
