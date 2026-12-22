@@ -303,8 +303,11 @@ class Planner {
     return shortage(lead.motion, trail.motion, fixOnly ? { ...path, before: path.before.slice(-1) } : path, swap, this.miles(rule, lead.flight, trail.flight));
   }
 
-  /** Every takeoff time ruled out for a flight, by the flows and by its own runway. `me` is planned at `at`. */
-  forbidden(me: Placed, at: Sec, own: Window, extra: boolean): Forbidden[] {
+  /**
+   * Every takeoff time ruled out for a flight. `me` is planned at `at`. When `planning`, the
+   * extra spacing and its runway count too. Afterwards the tower keeps takeoffs apart.
+   */
+  forbidden(me: Placed, at: Sec, own: Window, planning: boolean): Forbidden[] {
     const out: Forbidden[] = [];
     const f = me.flight;
     const runway = this.state.controls[f.id]?.runway;
@@ -313,11 +316,12 @@ class Planner {
       if (o.id === f.id) continue;
       for (const { rule, a, b } of this.pairs(f, o)) {
         if (a.exempt) continue;
-        const more = extra ? rule.extraSec : 0;
+        const more = planning ? rule.extraSec : 0;
         const behind = this.short(rule, other, me, b.nm, a.nm).sec + other.window.lateSec + own.earlySec + more;
         const ahead = this.short(rule, me, other, a.nm, b.nm).sec + own.lateSec + other.window.earlySec + more;
         out.push({ after: at - Math.ceil(ahead), before: at + Math.ceil(behind), rule: `${this.miles(rule, other.flight, f)} nm behind`, otherId: o.id });
       }
+      if (!planning) continue;
       const theirs = this.state.controls[o.id]?.runway;
       if (other.takeoff !== null && o.departure === f.departure && (!runway || !theirs || runway === theirs)) {
         out.push({
@@ -326,6 +330,7 @@ class Planner {
         });
       }
     }
+    if (!planning) return out;
     // Airborne flights outside every flow still use the runway.
     for (const [id, t] of Object.entries(this.state.tookOff)) {
       if (id === f.id || t.airport !== f.departure || this.placed.some((p) => p.flight.id === id)) continue;

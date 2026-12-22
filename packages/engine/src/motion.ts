@@ -1,4 +1,4 @@
-import { bearingDeg, distanceNm } from './geo.ts';
+import { bearingDeg, destination, distanceNm } from './geo.ts';
 import { footOnLeg } from './match.ts';
 import type { Prediction } from './predict.ts';
 import type { LatLon, Sec } from './types.ts';
@@ -91,15 +91,51 @@ export const altitudeAt = (m: Motion, nm: number): number => between(m.nm, m.ft,
 /** How far along its path the flight is at a time. */
 export const distanceAt = (m: Motion, time: Sec): number => between(m.time, m.nm, time);
 
+export function placeAt(m: Motion, nm: number): LatLon {
+  const i = Math.max(0, Math.min(indexAt(m.nm, nm), m.at.length - 2));
+  const [a, b] = [m.at[i], m.at[i + 1]];
+  if (!a || !b) return m.at[0] ?? { lat: 0, lon: 0 };
+  return destination(a, bearingDeg(a, b), Math.max(0, nm - (m.nm[i] ?? 0)));
+}
+
+interface Box {
+  south: number;
+  north: number;
+  west: number;
+  east: number;
+}
+const BOX_LEGS = 8;
+const boxCache = new WeakMap<LatLon[], Box[]>();
+/** The area covered by each run of legs, worked out once for each path. */
+function boxesOf(at: LatLon[]): Box[] {
+  let boxes = boxCache.get(at);
+  if (!boxes) {
+    boxes = [];
+    for (let i = 0; i + 1 < at.length; i += BOX_LEGS) {
+      const part = at.slice(i, i + BOX_LEGS + 1);
+      const [lats, lons] = [part.map((p) => p.lat), part.map((p) => p.lon)];
+      boxes.push({ south: Math.min(...lats), north: Math.max(...lats), west: Math.min(...lons), east: Math.max(...lons) });
+    }
+    boxCache.set(at, boxes);
+  }
+  return boxes;
+}
+
 /** The place on a path nearest to `p`, if within `withinNm` and, when a course is given, going the same way. */
 export function nearestOn(m: Motion, p: LatLon, withinNm: number, course: number | null = null): { nm: number; offNm: number } | null {
   let best: { nm: number; offNm: number } | null = null;
-  const degrees = withinNm / 60;
+  // Quick test first: most of a path is nowhere near.
+  const north = withinNm / 60;
+  const east = north / Math.max(0.1, Math.cos((p.lat * Math.PI) / 180));
+  const boxes = boxesOf(m.at);
   for (let i = 0; i + 1 < m.at.length; i++) {
+    const box = boxes[Math.floor(i / BOX_LEGS)];
+    if (box && i % BOX_LEGS === 0 && (box.south - p.lat > north || p.lat - box.north > north || box.west - p.lon > east || p.lon - box.east > east)) {
+      i += BOX_LEGS - 1;
+      continue;
+    }
     const [a, b] = [m.at[i], m.at[i + 1]];
     if (!a || !b) continue;
-    // Quick test first: most legs are nowhere near.
-    if (Math.min(a.lat, b.lat) - p.lat > degrees || p.lat - Math.max(a.lat, b.lat) > degrees) continue;
     const foot = footOnLeg(p, a, b);
     if (foot.nm > (best?.offNm ?? withinNm)) continue;
     if (course !== null) {
@@ -141,10 +177,17 @@ function sharedFrom(a: Motion, b: Motion, aCross: number, bCross: number, pastNm
   const near = (p: LatLon, places: (LatLon | null)[]): boolean => places.some((h) => h !== null && distanceNm(h, p) < SHARED.terminalNm);
   const before: SharedPoint[] = [];
   const after: SharedPoint[] = [];
+  const end = aCross + pastNm;
   for (let i = 0; i < a.at.length; i++) {
-    const nm = a.nm[i] ?? 0;
-    if (nm > aCross + pastNm) break;
-    const p = a.at[i];
+    let nm = a.nm[i] ?? 0;
+    let p = a.at[i];
+    if (nm > end) {
+      // The last place to look at is the end itself, not the point before it.
+      const start = a.nm[i - 1] ?? 0;
+      if (i === 0 || start >= end || pastNm === 0) break;
+      p = placeAt(a, end);
+      nm = end;
+    }
     const [from, to] = i + 1 < a.at.length ? [p, a.at[i + 1]] : [a.at[i - 1], p];
     if (!p || !from || !to || Math.abs(nm - aCross) < 0.01) continue;
     const past = nm > aCross;

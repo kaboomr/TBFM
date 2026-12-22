@@ -10,11 +10,13 @@ import type { LatLon, Sec } from './types.ts';
  */
 export const FLOW_CHECK = {
   stepSec: 10,
-  /** Rounding between two ways of measuring. */
-  toleranceNm: 0.3,
+  /** Just before an angled merge the two ways of measuring differ by up to 0.7 nm. The rest is rounding. */
+  toleranceNm: 0.8,
   toleranceSec: 1,
   widthNm: 5,
   terminalNm: 40,
+  /** Paths are sampled every 5 nm, so the last stretch before the terminal area may be missed. */
+  edgeNm: 5,
 };
 
 export interface FlowProblem {
@@ -74,7 +76,7 @@ function along(m: Mover, p: LatLon, course: number): number | null {
   return best?.nm ?? null;
 }
 
-const near = (p: LatLon, places: (LatLon | null)[]): boolean => places.some((x) => x !== null && distanceNm(p, x) < FLOW_CHECK.terminalNm);
+const near = (p: LatLon, places: (LatLon | null)[], nm: number): boolean => places.some((x) => x !== null && distanceNm(p, x) < nm);
 
 function pair(rule: FlowRule, a: Mover, b: Mover, ctx: FlowContext): FlowProblem | null {
   const crossA = whenAt(a, a.match.nm);
@@ -97,7 +99,7 @@ function pair(rule: FlowRule, a: Mover, b: Mover, ctx: FlowContext): FlowProblem
   for (let t = Math.ceil(first.time); t > first.time - 3 * 3600; t -= FLOW_CHECK.stepSec) {
     const [p, q] = [where(lead, t), where(trail, t + close)];
     if (!p || !q) break;
-    if (near(p.at, homes) || near(q.at, homes)) continue;
+    if (near(p.at, homes, FLOW_CHECK.terminalNm) || near(q.at, homes, FLOW_CHECK.terminalNm)) continue;
     const next = where(trail, t + close + 5);
     const on = next && along(lead, q.at, bearingDeg(q.at, next.at));
     if (on === null) continue;
@@ -107,7 +109,7 @@ function pair(rule: FlowRule, a: Mover, b: Mover, ctx: FlowContext): FlowProblem
   // And for a while past it, so that a faster one does not close up.
   for (let x = 5; x <= rule.pastNm; x += 5) {
     const [p, q] = [whenAt(lead, lead.match.nm + x), whenAt(trail, trail.match.nm + x)];
-    if (!p || !q || distanceNm(p.at, q.at) > FLOW_CHECK.widthNm || near(p.at, [lead.f.goal, trail.f.goal])) break;
+    if (!p || !q || distanceNm(p.at, q.at) > FLOW_CHECK.widthNm || near(p.at, [lead.f.goal, trail.f.goal], FLOW_CHECK.terminalNm + FLOW_CHECK.edgeNm)) break;
     if (q.time - p.time - close < needed - 5 * FLOW_CHECK.toleranceSec) return say('past', `closing up to ${Math.round(q.time - p.time - close)} s, ${x} nm past the place, behind`);
   }
   return null;

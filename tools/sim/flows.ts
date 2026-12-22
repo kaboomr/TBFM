@@ -1,8 +1,8 @@
 /** Made-up traffic for flows, for tests and simulation. Routes are real, flights and errors are not. */
 import { loadNav, loadPerformance } from '../navdata/load.ts';
 import {
-  airportPosition, matchRule, motionOf, parseRoute, predictFromTakeoff, SHARED, timeAt,
-  type FlightPlan, type FlowContext, type FlowFlight, type FlowRule, type LatLon, type Motion, type Sec, type Wake,
+  airportPosition, matchDeparture, matchRule, motionOf, parseRoute, predictFromTakeoff, SHARED, timeAt,
+  type Arriving, type FlightPlan, type FlowContext, type FlowFlight, type FlowRule, type LatLon, type Motion, type Route, type ScheduleContext, type Sec, type Wake,
 } from '../../packages/engine/src/index.ts';
 import { T0, WAKE } from './traffic.ts';
 
@@ -90,9 +90,18 @@ export const DEPARTURES: RealRoute[] = [
   { departure: 'KCSG', route: 'BESTT JONZE8' },
 ];
 
-const plans = new Map<string, { motion: Motion; plan: FlightPlan }>();
+/** Routes to KDFW over YUYUN, for a flight under a flow and arrival metering together. */
+export const DFW_OVER: RealRoute[] = ['KMCO', 'KJAX', 'KTPA'].map((departure) => ({ departure, arrival: 'KDFW', route: 'YUYUN BEREE3' }));
+export const DFW_DEPARTURES: RealRoute[] = ['KATL', 'KBHM', 'KMGM'].map((departure) => ({ departure, arrival: 'KDFW', route: 'YUYUN BEREE3' }));
+
+interface Path {
+  motion: Motion;
+  plan: FlightPlan;
+  route: Route;
+}
+const plans = new Map<string, Path>();
 /** The predicted path of a real route in still air, taking off at time zero. */
-export function realPath(r: RealRoute, type: string, cruiseFt = 33000): { motion: Motion; plan: FlightPlan } {
+export function realPath(r: RealRoute, type: string, cruiseFt = 33000): Path {
   const key = `${r.departure} ${r.arrival ?? 'KCLT'} ${r.route} ${type} ${cruiseFt}`;
   let found = plans.get(key);
   if (!found) {
@@ -101,10 +110,17 @@ export function realPath(r: RealRoute, type: string, cruiseFt = 33000): { motion
     const from = NAV.airports[r.departure];
     const p = predictFromTakeoff(plan, route, PERFORMANCE, from?.[2] ?? 0, NAV.airports[plan.arrival]?.[2] ?? 0, { at: null, run: null }, 0, SHARED.everyNm);
     if (!p || !from) throw new Error(`Cannot fly ${key}`);
-    found = { plan, motion: motionOf({ position: { lat: from[0], lon: from[1] }, time: 0, groundspeedKt: 180, altitudeFt: from[2], name: r.departure }, p) };
+    found = { plan, route, motion: motionOf({ position: { lat: from[0], lon: from[1] }, time: 0, groundspeedKt: 180, altitudeFt: from[2], name: r.departure }, p) };
     plans.set(key, found);
   }
   return found;
+}
+
+/** The same flight as the arrival scheduler sees it, taking off at `takeoff`. */
+export function landingOf(r: Real, ctx: ScheduleContext, takeoff: Sec): Arriving {
+  const { plan } = realPath(r, r.type);
+  const landings = ctx.settings.landings.flatMap((l) => ctx.airport.landings.filter((x) => x.id === l.id));
+  return matchDeparture({ id: r.id, callsign: r.id }, plan, landings, { airport: ctx.airport, network: ctx.network, nav: NAV, performance: PERFORMANCE, weather: { at: null, run: null }, now: takeoff });
 }
 
 export interface Real extends RealRoute {
@@ -118,7 +134,7 @@ export interface Real extends RealRoute {
 
 /** A flight on a real route at time `now`, as the engine would see it. */
 export function real(r: Real, rules: FlowRule[], now: Sec): FlowFlight | null {
-  const { motion, plan } = realPath(r, r.type);
+  const { motion, plan, route } = realPath(r, r.type);
   const factor = r.factor ?? 1;
   const home = airportPosition(NAV, r.departure);
   let path: (t: Sec) => Motion = (t) => ({ ...motion, time: motion.time.map((x) => x + t) });
@@ -141,7 +157,6 @@ export function real(r: Real, rules: FlowRule[], now: Sec): FlowFlight | null {
   }
   const seen = path(now);
   const type = PERFORMANCE.types[r.type];
-  const route = parseRoute(plan, NAV);
   const matches = rules.flatMap((x) => {
     const m = matchRule(x, { callsign: r.id, plan, engine: type?.[0] ?? null, route, motion: seen, airborne: r.tookOff !== undefined }, NAV);
     return m && 'match' in m ? [m.match] : [];
@@ -154,7 +169,8 @@ export function real(r: Real, rules: FlowRule[], now: Sec): FlowFlight | null {
 }
 /** Seconds after takeoff that a route reaches the first place of a rule. */
 export function secondsTo(r: RealRoute, type: string, x: FlowRule): number {
-  const f = real({ ...r, id: 'x', type }, [x], 0);
+  const { departure, arrival, route } = r;
+  const f = real({ departure, route, ...(arrival && { arrival }), id: 'x', type }, [x], 0);
   const m = f?.matches[0];
   return f && m ? timeAt(f.path(0), m.nm) : NaN;
 }
