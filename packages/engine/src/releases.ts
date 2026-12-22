@@ -1,7 +1,7 @@
 import type { FlowMatch, FlowRule } from './flows.ts';
 import { takeoffGap, type Wake } from './gaps.ts';
 import type { Arriving } from './match.ts';
-import { distanceAt, later, sharedPath, shortage, slowed, timeAt, type Motion, type SharedPath, type Shortage } from './motion.ts';
+import { distanceAt, later, nearestOn, placeAt, sharedPath, shortage, slowed, timeAt, type Motion, type SharedPath, type Shortage } from './motion.ts';
 import { ArrivalSide, type ArrivalFit, type Schedule, type ScheduleContext } from './schedule.ts';
 import { allowed, type Forbidden, type Range } from './solve.ts';
 import type { LatLon, Sec } from './types.ts';
@@ -22,6 +22,8 @@ export const RELEASE = {
   takeoffSec: 300,
   /** Choices listed for a flight. */
   openings: 12,
+  /** A flight ahead this close to the path of the one behind counts as in trail, for the spacing shown now. */
+  sameRouteNm: 10,
   /** Longest delay tried when giving an airborne flight a time. */
   mostAirborneSec: 1200,
 };
@@ -116,7 +118,7 @@ export interface Neighbour {
   nm: number;
   /** Miles these two need, wake included. */
   needNm: number;
-  /** Miles between them now, along the route to the place. Null unless both are flying and still before it. */
+  /** Miles between them now, along the path of the one behind. Null unless both are flying, before the place, and one really follows the other. */
   nowNm: number | null;
   /** Seconds to spare where the two are closest to the limit. Negative means too close. */
   spareSec: number;
@@ -402,6 +404,14 @@ interface Outcome extends Omit<DepartureRow, 'crossings' | 'openings' | 'caution
 
 const landingOf = (fit: ArrivalFit | undefined): DepartureRow['landing'] => (fit ? { runway: fit.option.runway, at: fit.times.at(-1) ?? 0 } : null);
 
+function inTrail(lead: Placed, trail: Placed, leadNm: number, now: Sec): number | null {
+  const here = distanceAt(lead.motion, now);
+  if (!lead.flight.airborne || !trail.flight.airborne || here >= leadNm) return null;
+  const on = nearestOn(trail.motion, placeAt(lead.motion, here), RELEASE.sameRouteNm);
+  const nm = on ? on.nm - distanceAt(trail.motion, now) : 0;
+  return nm > 0 ? nm : null;
+}
+
 /** The two nearest flights in the stream of one rule. */
 function neighbours(planner: Planner, me: Placed, rule: FlowRule, match: FlowMatch): { ahead: Neighbour | null; behind: Neighbour | null } {
   const mine = timeAt(me.motion, match.nm);
@@ -418,11 +428,10 @@ function neighbours(planner: Planner, me: Placed, rule: FlowRule, match: FlowMat
   const describe = (other: NonNullable<typeof ahead>, leads: boolean): Neighbour => {
     const [lead, trail, leadNm, trailNm, leadAt] = leads ? [other.p, me, other.m.nm, match.nm, other.at] : [me, other.p, match.nm, other.m.nm, mine];
     const short = planner.short(rule, lead, trail, leadNm, trailNm);
-    const leadToGo = leadNm - distanceAt(lead.motion, planner.ctx.now);
     return {
       id: other.p.flight.id, callsign: nameOf(other.p.flight) ?? '', sec: Math.round(Math.abs(mine - other.at)),
       nm: trailNm - distanceAt(trail.motion, leadAt), needNm: planner.miles(rule, lead.flight, trail.flight),
-      nowNm: lead.flight.airborne && trail.flight.airborne && leadToGo > 0 ? trailNm - distanceAt(trail.motion, planner.ctx.now) - leadToGo : null, spareSec: Math.floor(-short.sec), spareNm: trailNm - short.nm,
+      nowNm: inTrail(lead, trail, leadNm, planner.ctx.now), spareSec: Math.floor(-short.sec), spareNm: trailNm - short.nm,
     };
   };
   return { ahead: ahead && describe(ahead, true), behind: behind && describe(behind, false) };

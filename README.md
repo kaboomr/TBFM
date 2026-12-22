@@ -15,8 +15,9 @@ An open-source web app for virtual controllers, using live VATSIM traffic:
 
 **Live: <https://kaboomr.github.io/TBFM/>**
 
-Milestones 4 and 5 of 8 are built: arrival metering for KDFW and KATL, and miles-in-trail flows with
-departure releases, with ZTL examples. The public site may be one milestone behind.
+Milestones 1 to 6 of 8 are built: arrival metering for KDFW and KATL, miles-in-trail flows with
+departure releases, with ZTL examples, and the timelines, load graph and map. The public site may be one
+milestone behind.
 
 A separate check of every plan is always on screen. **Do not rely on these times yet:** the
 error of the ETAs has not been measured, and climb and descent speeds are still our guesses.
@@ -29,6 +30,7 @@ Each controller has a separate schedule until milestone 7.
 | [docs/equations.md](docs/equations.md) | Equations, tables and worked examples from the two NASA papers |
 | [docs/meter-fixes.md](docs/meter-fixes.md) | KDFW and KATL meter fixes, and every place where transitions join |
 | [docs/flows.md](docs/flows.md) | Flows and releases: how they work, limits, and test results |
+| [docs/screens.md](docs/screens.md) | How to read the timelines, load graph, release list and map |
 | [docs/references.md](docs/references.md) | What we took from the FSM, NTML and TBFM documents, in our own words |
 | [docs/simulation.md](docs/simulation.md) | What metering does in simulated rushes, with assumed errors |
 | [PROMPT.md](PROMPT.md) | The full brief |
@@ -67,7 +69,7 @@ npm run simulate -- KATL
 2. In the form, check which flights match and why, then save.
 3. Press "Ready now" for a departure, then "Release".
 4. Raise the miles in trail. The release turns red and a new time is offered.
-5. Press the callsign to see the tightest place, other gaps, and taxi time.
+5. Press the callsign to see the tightest place, other gaps, and taxi time. Drag it on the timeline to another gap.
 6. Tick "Also meet arrival times at KDFW", release a KDFW flight, and find it on the Arrivals page.
 
 ## Privacy

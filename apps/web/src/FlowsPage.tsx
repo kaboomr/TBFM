@@ -1,10 +1,13 @@
 import { Fragment, useState, type ReactNode } from 'react';
 import { placeText, trailGap, type AirborneRow, type AirportConfig, type DepartureRow, type FlowRule, type Neighbour, type RowCrossing, type Window } from '@tbfm/engine';
 import { FlowForm } from './FlowForm.tsx';
+import { FlowMap } from './FlowMap.tsx';
 import { delay, nextTime, utc, utcSeconds } from './format.ts';
+import { NextRelease } from './NextRelease.tsx';
 import { Shell } from './Shell.tsx';
+import { StreamTimeline } from './StreamTimeline.tsx';
 import { useNow, type FeedState } from './useFeed.ts';
-import { blankRule, WINDOWS, type Flows } from './useFlows.ts';
+import { blankRule, WINDOWS, type Flows, type Preset } from './useFlows.ts';
 import { logTime } from './useMetering.ts';
 import type { NavState } from './useNav.ts';
 
@@ -19,18 +22,28 @@ const gapText = (n: Neighbour | null): ReactNode => (n ? <>{n.nm.toFixed(0)} nm,
 const UNCLEAR = { assumed: 'Space kept (assumed)', open: 'No space kept', included: 'Included by you', excluded: 'Excluded by you' } as const;
 const same = (a: Window, b: Window): boolean => a.earlySec === b.earlySec && a.lateSec === b.lateSec;
 
-/** Flow rules, releases and the overhead stream. A working list for milestone 5. The timelines and map come in milestone 6. */
+/** Flow rules, releases, the stream at the place and the map. */
 export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   feed: FeedState; nav: NavState; flows: Flows; airports: AirportConfig[]; onDraft: (destinations: string[]) => void; tabs: ReactNode;
 }) {
   const now = useNow();
-  const [editing, setEditing] = useState<FlowRule | null>(null);
+  const [editing, setEditing] = useState<Preset | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [none, setNone] = useState<string | null>(null);
-  const { rules, plan, problems, unclear, window } = flows;
+  /** The flow on the timeline and map. */
+  const [shownId, setShownId] = useState('');
+  /** A move the controller has asked for but not confirmed. Worked out again at each update. */
+  const [asked, setAsked] = useState<{ id: string; at: number } | null>(null);
+  const { rules, plan, problems, unclear, window, center } = flows;
   const active = rules.filter((r) => r.active);
   const nameOf = (id: string): string => rules.find((r) => r.id === id)?.name ?? '';
-  const save = (rule: FlowRule): void => {
+  const busy = (r: FlowRule): number => [...(plan?.departures ?? []), ...(plan?.airborne ?? [])].filter((f) => f.crossings.some((c) => c.rule === r.id)).length;
+  // Until one is picked, show the one with most flights.
+  const shown = active.find((r) => r.id === shownId) ?? active.reduce<Preset | undefined>((most, r) => (!most || busy(r) > busy(most) ? r : most), undefined);
+  // A flow that is on is never hidden, whichever center is picked.
+  const listed = rules.filter((r) => r.owner === center || r.active);
+  const save = (saved: FlowRule): void => {
+    const rule: Preset = { ...saved, owner: editing?.owner ?? center };
     const known = rules.some((r) => r.id === rule.id);
     flows.setRules(known ? rules.map((r) => (r.id === rule.id ? rule : r)) : [...rules, rule], `${rule.name}: saved and switched ${rule.active ? 'on' : 'off'}`);
     setEditing(null);
@@ -42,6 +55,16 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   // Spacing problems of an issued flight are listed with its new time instead.
   const faults = problems.filter((p) => !p.ids.some((id) => broken.some((d) => d.id === id)));
   const running = active.length > 0 && plan !== null;
+  const trial = asked && running ? flows.tryMove(asked.id, asked.at) : null;
+  const moving = departures.find((d) => d.id === asked?.id);
+  const askMove = (d: DepartureRow, at: number): void => setAsked({ id: d.id, at });
+  const confirmMove = (): void => {
+    const to = trial?.row?.release;
+    if (!moving || !trial?.row || to == null) return;
+    if (moving.stage === 'issued') flows.give(trial.row, to);
+    else flows.control(moving, { notBefore: to, first: true }, `moved to wheels up ${utcSeconds(to)}`);
+    setAsked(null);
+  };
   const miles = Math.max(0, ...active.map((r) => r.miles)) || 20;
 
   return (
@@ -85,28 +108,33 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
         </div>
       )}
 
+      <div className="pair setup">
       <section>
-        <h2>Flows</h2>
-        {rules.map((r) => (
+        <div className="row head">
+          <h2>Flows</h2>
+          <label>Center<select value={center} onChange={(e) => flows.setCenter(e.target.value)}>
+            {Object.keys(nav.nav?.centers ?? { [center]: 0 }).map((c) => { const n = rules.filter((r) => r.owner === c).length; return <option key={c} value={c}>{c}{n > 0 ? ` (${n} saved)` : ''}</option>; })}
+          </select></label>
+          {!editing && <button type="button" onClick={() => setEditing(blankRule(`flow-${Math.round(now * 1000)}`, center))}>New flow</button>}
+        </div>
+        {listed.length === 0 && <p className="empty">No flows saved for {center} yet. Make one with New flow.</p>}
+        {listed.map((r) => (
           <div key={r.id} className="rule">
             <label className="check">
               <input type="checkbox" checked={r.active} onChange={() => flows.setRules(rules.map((x) => (x.id === r.id ? { ...x, active: !x.active } : x)), `${r.name}: switched ${r.active ? 'off' : 'on'}`)} />
-              <span><b>{r.name}</b>. {sentence(r)}{r.id.startsWith('example') ? ' (example, not a real restriction)' : ''}{r.reason ? `. ${r.reason}` : ''}</span>
+              <span><b>{r.name}</b>{r.owner === center ? '' : ` (${r.owner})`}. {sentence(r)}{r.id.startsWith('example') ? ' (example, not a real restriction)' : ''}{r.reason ? `. ${r.reason}` : ''}</span>
             </label>
             <span className="row">
               <MilesInput key={r.miles} rule={r} onSet={(miles) => flows.setRules(rules.map((x) => (x.id === r.id ? { ...x, miles } : x)), `${r.name}: ${miles} miles in trail`)} />
-              <button type="button" onClick={() => setEditing(r)}>Edit {r.name}</button>
-              {!r.active && <button type="button" onClick={() => flows.setRules(rules.filter((x) => x.id !== r.id), `${r.name}: deleted`)}>Delete</button>}
+              <button type="button" aria-label={`Edit ${r.name}`} onClick={() => setEditing(r)}>Edit</button>
+              {!r.active && <button type="button" onClick={() => flows.setRules(rules.filter((x) => x.id !== r.id), `${r.name}: deleted`)} aria-label={`Delete ${r.name}`}>Delete</button>}
             </span>
           </div>
         ))}
-        {editing ? (
-          <FlowForm key={editing.id} rule={editing} flows={flows} nav={nav.nav} now={now} onDraft={onDraft} onSave={save} onCancel={() => setEditing(null)} />
-        ) : (
-          <div className="row"><button type="button" onClick={() => setEditing(blankRule(`flow-${Math.round(now * 1000)}`))}>New flow</button></div>
-        )}
+        {editing && <FlowForm key={editing.id} rule={editing} flows={flows} nav={nav.nav} now={now} onDraft={onDraft} onSave={save} onCancel={() => setEditing(null)} />}
       </section>
 
+      <div>
       <div className="controls">
         <div className="row">
           <label>
@@ -131,79 +159,78 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
           <b>The chance that spacing holds is not shown,</b> because our errors have not been measured yet.
         </p>
       </div>
+      </div>
+      </div>
 
       {active.length > 0 && !running && (
         <p className="empty" role="status">
-          {feed.tracker.publishedAt > 0 && nav.nav && !flows.settled ? 'Waiting for a second position from each flight, to learn which way it is going. About 15 seconds. Issued releases are kept.' : 'Loading…'}
+          {feed.tracker.publishedAt > 0 && nav.nav && !flows.settled ? 'Waiting for a second position from each flight, to learn which way it is going. 15 to 30 seconds. Issued releases are kept.' : 'Loading…'}
         </p>
       )}
-      {running && (
-        <>
+      {trial && moving && asked && (
+        <div className={`banner ${trial.exact ? '' : 'bad'}`} role="alert">
+          {trial.exact
+            ? <p><b>Move {moving.callsign} to wheels up {utcSeconds(asked.at)}?</b> {crossText(trial.row, nameOf)}</p>
+            : trial.problems.map((p) => <p key={p}><b>{p}.</b></p>)}
+          {trial.row && !trial.exact && <p>{crossText(trial.row, nameOf)}</p>}
+          {trial.moved.length > 0 && <p>This also moves {trial.moved.map((x) => `${x.callsign} from ${utcSeconds(x.from)} to ${utcSeconds(x.to)}`).join(', ')}.</p>}
+          {moving.stage === 'issued' && <p>{moving.callsign} already has {utcSeconds(moving.release ?? 0)}. You must give the pilot the new time.</p>}
+          <div className="row">
+            {trial.row && <button type="button" onClick={confirmMove}>{moving.stage === 'issued' ? 'Give' : 'Move to'} {utcSeconds(trial.row.release ?? 0)}</button>}
+            <button type="button" onClick={() => setAsked(null)}>Leave it as it is</button>
+          </div>
+        </div>
+      )}
+      {running && shown && (
+        <div className="split">
+          <div>
+            {active.length > 1 && (
+              <label className="pick">Flow on the timeline and map<select value={shown.id} onChange={(e) => setShownId(e.target.value)}>{active.map((r) => <option key={r.id} value={r.id}>{r.name} ({busy(r)})</option>)}</select></label>
+            )}
+            <StreamTimeline key={shown.id} plan={plan} rule={shown} window={window} now={now} chosen={openId} onChoose={(id) => setOpenId(openId === id ? null : id)} onMove={askMove} />
+          </div>
+          <div>
+          <NextRelease flows={flows} tracker={feed.tracker} now={now} nameOf={nameOf} />
           <section>
-            <h2>Departures <span className="count">{departures.length}</span></h2>
+            <h2>Releases <span className="count">{departures.length}</span></h2>
             {departures.length === 0 ? <p className="empty">No matching flight is on the ground.</p> : (
               <div className="scroll" tabIndex={0} role="region" aria-label="Departures">
                 <table>
                   <thead>
                     <tr className="plain">
-                      <th>Callsign</th><th>From, to</th><th>State</th><th className="num">Wheels up</th><th>Next step</th><th className="num">Wait</th>
-                      <th>Flow</th><th className="num">Crosses</th><th>Ahead</th><th>Behind</th>
+                      <th>Callsign</th><th>To</th><th className="num">Ready</th><th className="num">Release, window</th><th className="num">Countdown</th><th className="num">Delay</th>
+                      <th>Status</th><th>Next step</th><th>Crosses</th><th>Ahead</th><th>Behind</th>
                     </tr>
                   </thead>
-                  <tbody>
-                    {departures.map((d) => (
-                      <Fragment key={d.id}>
-                        <tr className={d.holds === 'yes' ? '' : 'broken'}>
-                          <td><button type="button" className="open" aria-expanded={openId === d.id} onClick={() => setOpenId(openId === d.id ? null : d.id)}><b>{d.callsign}</b></button></td>
-                          <td>{d.departure}<br />{d.arrival}</td>
-                          <td className="state">{stateText(d)}{d.cautions.length > 0 && <div className="caution">Check {[...new Set(d.cautions.map((c) => c.callsign))].join(', ')}: might conflict</div>}</td>
-                          <td className="num">
-                            {d.release === null ? 'none' : d.stage === 'notReady' ? <>next {utcSeconds(d.release)}<br /><small>not held</small></> : (
-                              <><b>{utcSeconds(d.release)}</b><br /><small>{utcSeconds(d.release - d.window.earlySec)} to {utcSeconds(d.release + d.window.lateSec)}</small></>
-                            )}
-                          </td>
-                          <td><Next d={d} flows={flows} now={now} /></td>
-                          <td className="num">{d.release === null || d.stage === 'issued' ? '–' : delay(d.release - d.earliest)}</td>
-                          <Crossings list={d.crossings} nameOf={nameOf} />
-                        </tr>
-                        {openId === d.id && <tr className="details"><td colSpan={10}><Details d={d} flows={flows} now={now} nameOf={nameOf} /></td></tr>}
-                      </Fragment>
-                    ))}
-                  </tbody>
+                  {[...new Set(departures.map((d) => d.departure))].sort().map((home) => (
+                    <tbody key={home}>
+                      <tr className="group"><th colSpan={11} scope="rowgroup">{home} <span className="count">{departures.filter((d) => d.departure === home).length}</span></th></tr>
+                      {departures.filter((d) => d.departure === home).map((d) => (
+                        <Fragment key={d.id}>
+                          <tr className={`${d.holds === 'yes' ? '' : 'broken'} ${openId === d.id ? 'opened' : ''}`}>
+                            <td><button type="button" className="open" aria-expanded={openId === d.id} onClick={() => setOpenId(openId === d.id ? null : d.id)}><b>{d.callsign}</b></button></td>
+                            <td>{d.arrival}</td>
+                            <td className="num">{d.readyAt === null ? '–' : utcSeconds(d.readyAt)}</td>
+                            <td className="num">
+                              {d.release === null ? 'none' : d.stage === 'notReady' ? <>next {utcSeconds(d.release)}<br /><small>not held</small></> : (
+                                <><b>{utcSeconds(d.release)}</b><br /><small>{utcSeconds(d.release - d.window.earlySec)} to {utcSeconds(d.release + d.window.lateSec)}</small></>
+                              )}
+                            </td>
+                            <td className="num">{countdown(d, now)}</td>
+                            <td className="num">{d.delaySec === null ? '–' : delay(d.delaySec)}</td>
+                            <td className="state">{stateText(d)}{d.cautions.length > 0 && <div className="caution">Check {[...new Set(d.cautions.map((c) => c.callsign))].join(', ')}: might conflict</div>}</td>
+                            <td><Next d={d} flows={flows} now={now} /></td>
+                            <Crossings list={d.crossings} nameOf={nameOf} />
+                          </tr>
+                          {openId === d.id && <tr className="details"><td colSpan={11}><Details d={d} flows={flows} now={now} nameOf={nameOf} onMove={askMove} /></td></tr>}
+                        </Fragment>
+                      ))}
+                    </tbody>
+                  ))}
                 </table>
               </div>
             )}
           </section>
-
-          <section>
-            <h2>Overhead stream <span className="count">{airborne.length}</span></h2>
-            {airborne.length === 0 ? <p className="empty">No matching flight is in the air.</p> : (
-              <div className="scroll" tabIndex={0} role="region" aria-label="Overhead stream">
-                <table>
-                  <thead><tr className="plain"><th>Callsign</th><th>From</th><th>To</th><th>Flow</th><th className="num">Crosses</th><th>Ahead</th><th>Behind</th><th>Notes</th></tr></thead>
-                  <tbody>
-                    {airborne.map((f) => (
-                      <tr key={f.id} className={plan.tooClose.some((t) => t.trail.id === f.id) ? 'broken' : ''}>
-                        <td><b>{f.callsign}</b>{f.assumed && <><br /><small>assumed</small></>}</td><td>{f.departure}</td><td>{f.arrival}</td>
-                        <Crossings list={f.crossings} nameOf={nameOf} />
-                        <td className="notes">
-                          {airborneNotes(f)}{' '}
-                          {f.sta !== null ? (
-                            <button type="button" className="open" onClick={() => flows.control(f, { sta: undefined }, 'no longer has a time')}>Take the time away</button>
-                          ) : plan.tooClose.some((t) => t.trail.id === f.id) && f.crossings[0] && (
-                            <button type="button" className="open" onClick={() => setNone(flows.giveAirborne(f, f.crossings[0]?.rule ?? '') ? null : f.id)}>Give it a time</button>
-                          )}
-                          {none === f.id && ' No time fits within 20 minutes.'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
 
       {unclear.length > 0 && (
         <section>
@@ -234,6 +261,40 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
           </div>
         </section>
       )}
+          {nav.nav && <FlowMap key={shown.id} rule={shown} plan={plan} flights={flows.flights} nav={nav.nav} window={window} now={now} chosen={openId} onChoose={setOpenId} />}
+
+          <section>
+            <h2>Overhead stream <span className="count">{airborne.length}</span></h2>
+            {airborne.length === 0 ? <p className="empty">No matching flight is in the air.</p> : (
+              <div className="scroll" tabIndex={0} role="region" aria-label="Overhead stream">
+                <table>
+                  <thead><tr className="plain"><th>Callsign</th><th>From</th><th>To</th><th>Crosses</th><th>Ahead</th><th>Behind</th><th>Notes</th></tr></thead>
+                  <tbody>
+                    {airborne.map((f) => (
+                      <tr key={f.id} className={plan.tooClose.some((t) => t.trail.id === f.id) ? 'broken' : ''}>
+                        <td><b>{f.callsign}</b>{f.assumed && <><br /><small>assumed</small></>}</td><td>{f.departure}</td><td>{f.arrival}</td>
+                        <Crossings list={f.crossings} nameOf={nameOf} />
+                        <td className="notes">
+                          {airborneNotes(f)}{' '}
+                          {f.sta !== null ? (
+                            <button type="button" className="open" onClick={() => flows.control(f, { sta: undefined }, 'no longer has a time')}>Take the time away</button>
+                          ) : plan.tooClose.some((t) => t.trail.id === f.id) && f.crossings[0] && (
+                            <button type="button" className="open" onClick={() => setNone(flows.giveAirborne(f, f.crossings[0]?.rule ?? '') ? null : f.id)}>Give it a time</button>
+                          )}
+                          {none === f.id && ' No time fits within 20 minutes.'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+          </div>
+        </div>
+      )}
+
+      {!running && unclear.length > 0 && <p className="empty">{unclear.length} flights might be in a flow. They are listed once the plan is ready.</p>}
       {flows.log.length > 0 && (
         <details className="log">
           <summary>What has changed ({flows.log.length})</summary>
@@ -254,6 +315,17 @@ function rangeText(d: DepartureRow): string {
   const from = Math.max(d.safe[0], d.release - d.window.earlySec);
   const to = Math.min(d.safe[1], d.release + d.window.lateSec);
   return `from ${utcSeconds(from)} to ${utcSeconds(to)}`;
+}
+
+function countdown(d: DepartureRow, now: number): ReactNode {
+  if (d.release === null || d.stage === 'notReady') return '–';
+  if (now < d.release - d.window.earlySec) return delay(d.release - now);
+  const left = d.release + d.window.lateSec - now;
+  return left >= 0 ? <b>GO, {delay(left)} left</b> : 'window over';
+}
+
+function crossText(d: DepartureRow | null, nameOf: (id: string) => string): string {
+  return (d?.crossings ?? []).map((c) => `Crosses ${utcSeconds(c.at)} for ${nameOf(c.rule)}${c.ahead ? `, ${c.ahead.nm.toFixed(0)} nm behind ${c.ahead.callsign}` : ''}${c.behind ? `, ${c.behind.nm.toFixed(0)} nm ahead of ${c.behind.callsign}` : ''}.`).join(' ');
 }
 
 function stateText(d: DepartureRow): string {
@@ -279,8 +351,7 @@ function Crossings({ list, nameOf }: { list: RowCrossing[]; nameOf: (id: string)
   const lines = (show: (c: RowCrossing) => ReactNode): ReactNode => list.map((c) => <div key={c.rule}>{show(c)}</div>);
   return (
     <>
-      <td>{lines((c) => nameOf(c.rule))}</td>
-      <td className="num">{lines((c) => utcSeconds(c.at))}</td>
+      <td>{lines((c) => <>{utcSeconds(c.at)}<br /><small>{nameOf(c.rule)}</small></>)}</td>
       <td>{lines((c) => gapText(c.ahead))}</td>
       <td>{lines((c) => gapText(c.behind))}</td>
     </>
@@ -313,7 +384,7 @@ function Next({ d, flows, now }: { d: DepartureRow; flows: Flows; now: number })
   );
 }
 
-function Details({ d, flows, now, nameOf }: { d: DepartureRow; flows: Flows; now: number; nameOf: (id: string) => string }) {
+function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Flows; now: number; nameOf: (id: string) => string; onMove: (d: DepartureRow, wheelsUp: number) => void }) {
   const control = flows.flow.controls[d.id] ?? {};
   const [ready, setReady] = useState('');
   const [hold, setHold] = useState('');
@@ -357,8 +428,8 @@ function Details({ d, flows, now, nameOf }: { d: DepartureRow; flows: Flows; now
       {d.openings.length > 1 && (
         <div className="row">
           <span className="hint">Other gaps it fits:</span>
-          {d.openings.slice(1).map(([from, to]) => (
-            <button key={from} type="button" onClick={() => flows.control(d, { notBefore: from }, `moved to the gap at ${utcSeconds(from)}`)}>{utcSeconds(from)}{to === Infinity ? ' or later' : ` to ${utcSeconds(to)}`}</button>
+          {d.openings.slice(1, 6).map(([from, to]) => (
+            <button key={from} type="button" onClick={() => onMove(d, Math.ceil(from))}>{utcSeconds(from)}{to === Infinity ? ' or later' : ` to ${utcSeconds(to)}`}</button>
           ))}
         </div>
       )}

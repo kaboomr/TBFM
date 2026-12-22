@@ -112,6 +112,13 @@ describe('the stream at the place of a flow', () => {
     // 1,200 s: 160 to the last one, and 160 + 120 for each new departure and its window.
     expect(pairs[1]?.room).toBe(3);
   });
+  test('spacing now is only shown when one flight follows the other', () => {
+    const east = { ...toy({ id: 'E', from: EAST }), airborne: true };
+    const joining: FlowFlight = { ...east, path: () => east.path(T0 - 60) };
+    const { pairs } = streamAt(planReleases(emptyFlowState(), [toy({ id: 'A', crosses: 3000 }), joining], flowContext([rule()])), rule(), window);
+    expect(pairs.map((p) => p.lead.id)).toEqual(['E']);
+    expect(pairs[0]?.nowNm).toBeNull();
+  });
   test('the room shown is really there: that many departures fit', () => {
     const deps = ['D1', 'D2', 'D3', 'D4'].map((id) => toy({ id, from: WEST }));
     const flights = [toy({ id: 'B', crosses: 1800 }), toy({ id: 'C', crosses: 3000 }), ...deps];

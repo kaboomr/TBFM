@@ -530,3 +530,16 @@ Changed after review of milestone 5:
 | Unclear flights that no space is kept for | A warning on each release they could conflict with |
 | A fix name with more than one place | The controller chooses. It is never picked silently |
 | Miles in trail | Can be changed while the flow runs. Issued times stay |
+
+Chosen while building milestone 6, without asking. Say if you want any changed:
+
+| Choice | Why |
+|---|---|
+| Colour on the timeline follows how a delay can be lost, not only its size | 4 minutes is easy far out and a hold close in |
+| Miles can be raised above the airport file but not lowered | Our starting values are published minimums |
+| New spacing or freeze settings never move a frozen flight | They are listed as broken, with a button for new times |
+| Times shown to the second. 10 seconds is an option | The rounding in the FAA overview is from 2015, and we inferred it. Checks always use exact times |
+| A drag must be confirmed | A slip of the mouse must not change a release |
+| The first load bar is only what is left of the quarter hour | Flights that have landed are gone from the data |
+| No map service | Free, works offline, and tells nobody what you look at |
+| Traffic is read every 16.5 s, not 15 s | VATSIM's servers keep each copy for 15 s, so asking every 15 s often got the same copy twice |

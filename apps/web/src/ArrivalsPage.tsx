@@ -34,7 +34,7 @@ export function ArrivalsPage({ airport: AIRPORT, airports, feed, kept, nav, onCh
     const eta = slot?.eta ?? etas.byId.get(a.id)?.prediction.crossings.at(-1)?.eta;
     return eta === undefined ? [] : [{ eta, sta: slot?.sta ?? null }];
   });
-  const fromFlows = schedule.slots.filter((s) => metering.reserved[s.id] !== undefined && !arrivals.get(s.id)).flatMap((s) => s.stops.slice(-1));
+  const fromFlows = schedule.slots.filter((s) => metering.reserved[s.id] !== undefined && !view.withEta.some((a) => a.id === s.id)).flatMap((s) => s.stops.slice(-1));
   const bins = loadBins([...landing, ...fromFlows], AIRPORT, metering.settings, now, 12);
   /** A flight picked on the timeline is explained beside it. */
   const [chosen, setChosen] = useState<string | null>(null);

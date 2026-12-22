@@ -61,6 +61,7 @@ export function Timeline({ airport, metering, now, chosen, onChoose }: {
         <label>Place<select value={here} onChange={(e) => setPlace(e.target.value)}>{places.map((p) => <option key={p} value={p}>{p.replace('RWY', 'Runway')}</option>)}</select></label>
         <label>Next<select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>{[30, 45, 60, 90, 120].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
       </div>
+      <div className="scroll" tabIndex={0} role="region" aria-label="Timeline"><div className="wide">
       <div className="titles"><b>ETA</b><b>Scheduled, delay</b></div>
       <div className="tl" style={{ height }}>
         <svg width="100%" height={height} aria-hidden="true">
@@ -98,6 +99,7 @@ export function Timeline({ airport, metering, now, chosen, onChoose }: {
         ))}
         <b className="nowText">Now {utcSeconds(now)}</b>
       </div>
+      </div></div>
       <p className="hint legend">
         <span><Mark state="planned" /> may still change</span><span><Mark state="sequenceFrozen" /> order frozen</span><span><Mark state="frozen" /> frozen</span>
         {(['none', 'speed', 'vectors', 'hold'] as const).map((k) => <span key={k}><svg width="26" height="8" aria-hidden="true"><line x1="0" x2="26" y1="4" y2="4" className={`join ${k}`} /></svg> {ABSORB[k]}</span>)}

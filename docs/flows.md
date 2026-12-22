@@ -1,6 +1,6 @@
 # Flows and departure releases
 
-How milestone 5 works, what is approximate, and how to test it. For flight simulation only.
+How flows and releases work, what is approximate, and how to test it. For flight simulation only.
 
 ## What a flow is
 
@@ -158,6 +158,7 @@ angled join the miles depend on whose route they are measured along.
 | Two airports feeding one flow, busy overflights with few gaps, a flight under a flow and KDFW metering | `packages/engine/test/releases.random.test.ts` |
 | Exact fit, one second too small, faster follower, missed release, two rules at once | `packages/engine/test/releases.test.ts` |
 | Earliest time against trying every second | `packages/engine/test/releases.random.test.ts` |
+| Moving a departure: 500 random moves never break the spacing. The stream and "room for more" | `packages/engine/test/views.test.ts` |
 | Unclear flights, include and exclude, warnings, repeated fix names, changing the miles. Includes a pilot who filed direct and passes about 5 nm from the fix as a departure crosses it | `packages/engine/test/unclear.test.ts` |
 | Which flights match, and why | `packages/engine/test/flows.test.ts` |
 | Flown to the end, with errors | `tools/sim/flowRun.*.test.ts` |

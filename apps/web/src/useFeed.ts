@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { EMPTY_TRACKER, parseFeed, parseStatus, step, type FeedSnapshot, type TrackerState } from '@tbfm/engine';
 
-/** VATSIM regenerates the feed about every 15 s. Never read it faster. */
-const POLL_MS = 15_000;
+/**
+ * VATSIM regenerates the feed about every 15 s, so never read it faster. Its servers also keep each
+ * copy for 15 s: asking exactly that often got the same copy twice, so wait a little longer.
+ */
+const POLL_MS = 16_500;
 const MAX_WAIT_MS = 120_000;
 const TIMEOUT_MS = 12_000;
 const DEFAULT_FEED = 'https://data.vatsim.net/v3/vatsim-data.json';

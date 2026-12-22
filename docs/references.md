@@ -38,6 +38,6 @@ For the screens in milestone 6, with our own layout. **Mark anything from it as 
 | What it shows | PDF pages | Plan |
 |---|---|---|
 | Where delay is taken, split between the parts of a flight | 9 | Ours already does this for meter fix and runway |
-| A list at the meter fix. ETAs appear to the second; STAs and delays appear in steps of 10 seconds. **We inferred the rounding from the figures** | 14 | Milestone 6 |
-| Timelines, a graph of load, and a map | 15 | Milestone 6 |
+| A list at the meter fix. ETAs appear to the second; STAs and delays appear in steps of 10 seconds. **We inferred the rounding from the figures** | 14 | Built, as an option. See [screens.md](screens.md) |
+| Timelines, a graph of load, and a map | 15 | Built, with our own layout |
 | Features planned at the time | 17-20 | May have changed. Not used |
