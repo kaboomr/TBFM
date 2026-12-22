@@ -132,6 +132,11 @@ describe('predict', () => {
     });
     expect(checked).toBeGreaterThan(10);
   });
+  it('does not take acceleration after take-off for a slow pilot', () => {
+    const at = destination(route.points[0]?.position ?? ORIGIN, 250, 4);
+    const eta = (kt: number): number => landing(predict(track({ at, alt: 2500, kt, trackDeg: 70, verticalSpeedFpm: 2500 }), route, data, field, calmAir, T0));
+    expect(eta(180)).toBe(eta(250));
+  });
   it('keeps a STAR speed limit after its fix is passed', () => {
     const i = route.points.findIndex((q) => q.name === 'DELMO'); // 210 kt
     const at = route.points[i]?.position ?? ORIGIN;

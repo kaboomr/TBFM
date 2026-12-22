@@ -205,7 +205,9 @@ export function predict(
   const mach = mayClimb ? profile.climbMach : profile.descentMach;
   const modelTas = Math.min(casToTas(cas, altitudeFt, w.tempK), mach * soundKt(w.tempK));
   const ratio = observedTas / modelTas;
-  const speedRatio = !cruising && inRange(ratio, [0.7, 1.3]) ? ratio : 1; // limits are ours
+  // Low in the climb the speed is still building, so it says nothing about the pilot yet.
+  const settled = !cruising && !(mayClimb && altitudeFt < FLIGHT.speedLimitFt);
+  const speedRatio = settled && inRange(ratio, [0.7, 1.3]) ? ratio : 1; // limits are ours
 
   const state: FlightState = {
     at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, cruiseNoWindKt, speedRatio, speedFactor: 1,

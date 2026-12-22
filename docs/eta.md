@@ -26,7 +26,8 @@ flight still on the ground, starting at wheels-up, never at the gate.
    every point.
 6. **Correction.** In cruise, the airspeed is worked out from the observed groundspeed and
    the wind here, and kept to the start of descent. In climb and descent the difference
-   from the model fades over about 10 minutes.
+   from the model fades over about 10 minutes. It is not used below 10,000 ft in the climb,
+   where the speed is still building.
 
 ## What is approximate
 
@@ -71,6 +72,10 @@ node tools/eval/measure.ts --set tuning
 - **"No apparent ATC delay":** flew no more than 5% further than predicted. This catches
   vectors and holds, not speed control.
 - **No figure from fewer than 30 flights** (ours). The tool prints "not enough data".
+
+**The scoring itself was checked** with 40 synthetic flights that fly exactly as the model
+predicts. Errors came out at about 1 s at the fix and 13 s at landing, because landing is
+timed 200 ft up. This tests the tool. It says nothing about real accuracy.
 
 ## Results
 
