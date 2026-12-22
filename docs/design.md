@@ -203,6 +203,9 @@ A time is only ever wheels-up. Ready time plus taxi time gives the earliest one.
 
 Taxi default: 10 minutes everywhere (*ours, a guess; measure*).
 
+Built in milestone 5, with two changes. A flight that is not ready holds no slot. And spacing is checked
+along the whole route that two flights share, not only at the flow fix. See [flows.md](flows.md).
+
 ### As built in milestone 4
 
 | Part | File | What is ours |
@@ -227,7 +230,8 @@ flight to pass another on a leg they share, or at a fix, unless a controller ask
 
 This assumes constant speeds, which is wrong for a departure still climbing at the
 fix. So the checker also flies both predicted profiles past the fix and measures
-the smallest distance between them.
+the smallest distance between them. Before the fix, each flight's own predicted speeds are used at every
+point of the shared route ([flows.md](flows.md)).
 
 **Runway** (seconds between landings):
 
@@ -457,7 +461,7 @@ Made on 22 December 2026:
 | Topic | Decision |
 |---|---|
 | N_pc and TP Fig. 3e | See "Please check" in [equations.md](equations.md) |
-| Release window | ±1 minute, **provisional**. The controller can change it. Final choice in milestone 5, from measured errors |
+| Release window | ±1 minute, **provisional**. The controller can change it. Milestone 5 was to choose from measured errors. There are too few recordings, so it stays provisional |
 | Shared schedule | Plan on Cloudflare (option A). Create nothing yet; prototype its usage first |
 | GitHub Pages | On |
 | Meter fixes | Approved, including those moved to the joins, such as SEEVR. Editable in the airport files |
@@ -494,3 +498,26 @@ Chosen while building milestone 4, without asking. Say if you want any changed:
 | A pop-up that needs more delay than half its time left is marked "needs a hold" | It cannot lose that much by slowing |
 | The schedule is saved in the browser, and used again if under 5 minutes old | A reload must not move frozen times |
 | A change by hand that breaks a rule shows what it breaks first | The controller decides |
+
+Decided for milestone 5:
+
+| Topic | Decision |
+|---|---|
+| Missed slots | The slot is freed, and the flight is offered the next one |
+| Flights that cannot be delayed | Placed first |
+| Small changes | No "ignore 2 minutes or less" rule. An issued release is kept only while spacing holds, and a warning shows when it does not |
+| Where spacing holds | Everywhere the routes are shared, joins included |
+
+Chosen while building milestone 5, without asking. Say if you want any changed:
+
+| Choice | Why |
+|---|---|
+| Flights that are not ready see the next free time but hold nothing | Parked flights with nobody ready would block the flow |
+| Spacing also holds 50 nm past the flow's place | A faster flight behind would close up. PROMPT.md asks for it. The distance is ours |
+| No miles in trail within 40 nm of either airport | Approach control spaces traffic there |
+| 20 s extra between flights in a flow | The same provisional value as for arrivals |
+| Takeoffs from one airport count as one runway until you enter it | The feed does not show the runway. Safe, but costs time |
+| 60 s between takeoffs with no wake rule, and 180 s behind an unknown type | Ours. The other takeoff times are FAA, JO 7110.65BB para 3-9-6 |
+| A release counts as missed 1 minute after its window | The feed updates every 15 s, so a takeoff shows late |
+| A flight that seems to skip a filed fix is listed as unclear | It must not disappear from a flow because of our guess |
+| No times until flights have been seen twice | Before that, a full stream can look empty |

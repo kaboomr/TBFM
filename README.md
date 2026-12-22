@@ -15,12 +15,12 @@ An open-source web app for virtual controllers, using live VATSIM traffic:
 
 **Live: <https://kaboomr.github.io/TBFM/>**
 
-Milestone 4 of 8: arrival metering for KDFW and KATL. Each flight gets a time at its meter
-fix and runway, spaced from every other flight at every place where paths join. A separate
-check of the whole schedule is always on screen. **Do not rely on these times yet:** the
+Milestones 4 and 5 of 8 are built: arrival metering for KDFW and KATL, and miles-in-trail flows with
+departure releases, with ZTL examples. The public site may be one milestone behind.
+
+A separate check of every plan is always on screen. **Do not rely on these times yet:** the
 error of the ETAs has not been measured, and climb and descent speeds are still our guesses.
-Each controller has a separate schedule until milestone 7. Flows and releases come in
-milestone 5.
+Each controller has a separate schedule until milestone 7.
 
 | Document | What it is |
 |---|---|
@@ -28,6 +28,8 @@ milestone 5.
 | [docs/eta.md](docs/eta.md) | How ETAs are made, what is approximate, and measured error |
 | [docs/equations.md](docs/equations.md) | Equations, tables and worked examples from the two NASA papers |
 | [docs/meter-fixes.md](docs/meter-fixes.md) | KDFW and KATL meter fixes, and every place where transitions join |
+| [docs/flows.md](docs/flows.md) | Flows and releases: how they work, limits, and test results |
+| [docs/references.md](docs/references.md) | What we took from the FSM, NTML and TBFM documents, in our own words |
 | [docs/simulation.md](docs/simulation.md) | What metering does in simulated rushes, with assumed errors |
 | [PROMPT.md](PROMPT.md) | The full brief |
 | [docs/recorder.md](docs/recorder.md) | How to record traffic for days, free |
@@ -58,6 +60,15 @@ Simulate rushes, with and without metering:
 ```bash
 npm run simulate -- KATL
 ```
+
+### Try the flows page
+
+1. Open "Flows and releases" and tick a flow, or press "New flow".
+2. In the form, check which flights match and why, then save.
+3. Press "Ready now" for a departure, then "Release".
+4. Raise the miles in trail. The release turns red and a new time is offered.
+5. Press the callsign to see the tightest place, other gaps, and taxi time.
+6. Tick "Also meet arrival times at KDFW", release a KDFW flight, and find it on the Arrivals page.
 
 ## Privacy
 
