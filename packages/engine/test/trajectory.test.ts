@@ -168,6 +168,14 @@ describe('predict', () => {
     const reasons = predict(t, route, data, field, { at: calm, run: T0 - 1e5 }, T0 + 100)?.reasons.join('; ');
     for (const r of ['Off route', 'Unknown type ZZZZ', 'Position jumped', 'Old position', 'Wind data is old']) expect(reasons).toContain(r);
   });
+  it('flags speeds and heights that do not fit', () => {
+    const at = route.points[8]?.position ?? ORIGIN;
+    const why = (x: Prediction | null): string => x?.reasons.join('; ') ?? '';
+    expect(why(predict(track({ at, kt: 1100 }), route, data, field, calmAir, T0))).toContain('Unusual speed');
+    expect(why(predict(track({ at, kt: 200, alt: 6000 }), route, data, field, calmAir, T0))).not.toContain('Unusual speed');
+    const close = destination(route.points.at(-1)?.position ?? ORIGIN, 270, 15);
+    expect(why(predict(track({ at: close, alt: 35000 }), route, data, field, calmAir, T0))).toContain('Too high for a normal descent');
+  });
   it('gives no prediction without a plan or a destination', () => {
     const t = track({});
     t.report.plan = null;

@@ -1,4 +1,4 @@
-import { distanceNm } from './geo.ts';
+import { bearingDeg, distanceNm } from './geo.ts';
 import { airportPosition, type Limit, type NavData, type Procedure } from './navdata.ts';
 import type { FlightPlan, LatLon } from './types.ts';
 
@@ -24,6 +24,8 @@ export interface Route {
 
 /** A point this far out of the way is taken as a wrong match. Ours. */
 const DETOUR = { factor: 3, slackNm: 200 };
+/** A route from abroad whose first known leg is followed by a turn sharper than this starts with a wrong match. Ours. */
+const REVERSAL_DEG = 120;
 
 const signed = (value: number, hemisphere: string | undefined): number =>
   hemisphere === 'S' || hemisphere === 'W' ? -value : value;
@@ -242,6 +244,14 @@ export function parseRoute(plan: FlightPlan, nav: NavData): Route {
     next = position;
   }
   if (departure) points.unshift({ name: plan.departure, position: departure });
+  // JORDY is in Australia and in Iowa. Only the one in Iowa is in the FAA data.
+  while (startsLate) {
+    const [a, b, c] = points;
+    if (!a || !b || !c) break;
+    const turn = Math.abs(((bearingDeg(b.position, c.position) - bearingDeg(b.position, a.position) + 540) % 360) - 180);
+    if (180 - turn <= REVERSAL_DEG) break;
+    points.shift();
+  }
 
   for (let i = points.length - 2; i > 0; i--) {
     const [a, p, b] = [points[i - 1], points[i], points[i + 1]];

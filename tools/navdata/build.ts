@@ -60,7 +60,9 @@ for (const r of table('APT_BASE')) {
   icaoOf.set(get(r, 'ARPT_ID'), icao);
 }
 
-// Airways, cut where the FAA marks a gap.
+// Airways, cut where the FAA marks a gap. A stretch through Canada is marked as a gap too,
+// but the airway carries on, so the two sides are joined and the border itself is left out.
+const isBorder = (name: string): boolean => name.includes('BORDER');
 const airways: Record<string, string[][]> = {};
 const segments = Map.groupBy(table('AWY_SEG_ALT'), (r) => `${get(r, 'AWY_LOCATION')} ${get(r, 'AWY_ID')}`);
 for (const rows of segments.values()) {
@@ -69,12 +71,13 @@ for (const rows of segments.values()) {
   let piece: string[] = [];
   const pieces: string[][] = [];
   for (const r of rows) {
-    const from = get(r, 'FROM_POINT');
-    if (piece.at(-1) !== from) piece.push(from);
-    if (get(r, 'AWY_SEG_GAP_FLAG') === 'Y' || !get(r, 'TO_POINT')) {
+    const [from, to] = [get(r, 'FROM_POINT'), get(r, 'TO_POINT')];
+    if (piece.at(-1) !== from && !isBorder(from)) piece.push(from);
+    if (isBorder(to) || (isBorder(from) && !to)) continue;
+    if (get(r, 'AWY_SEG_GAP_FLAG') === 'Y' || !to) {
       pieces.push(piece);
       piece = [];
-    } else piece.push(get(r, 'TO_POINT'));
+    } else piece.push(to);
   }
   pieces.push(piece);
   (airways[id] ??= []).push(...pieces.filter((p) => p.length > 1));

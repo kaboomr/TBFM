@@ -19,6 +19,10 @@ export const JOIN = {
   /** Forecasts made longer ago than this are flagged. */
   oldWindSec: 6 * 3600,
   staleSec: 60,
+  /** Below this, flying slower than normal cruise is not odd. */
+  slowBelowFt: 20_000,
+  /** Arriving this far above the field means the descent did not fit. */
+  tooHighFt: 1000,
   /** Steady flight this far below the filed level early on will climb again. */
   levelBelowFiledFt: 2000,
 };
@@ -185,7 +189,10 @@ export function predict(
   const observedTas = airspeed(report.groundspeedKt, course, w);
   const filedTas = inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt;
   const cruising = !mayClimb && phase !== 'descending';
-  const observed = cruising && inRange(observedTas, profile.tasRangeKt);
+  // Slow is normal low down, and without wind data groundspeed proves nothing.
+  const slowest = altitudeFt < JOIN.slowBelowFt ? perf.approachKt : profile.tasRangeKt[0];
+  const observed = cruising && inRange(observedTas, [slowest, profile.tasRangeKt[1]]);
+  if (cruising && windHere && !observed) reasons.push('Unusual speed');
   const cruiseTasKt = observed && windHere ? observedTas : filedTas;
   const cruiseNoWindKt = cruising && !windHere ? report.groundspeedKt : cruiseTasKt;
 
@@ -213,6 +220,7 @@ export function predict(
     at: now, altitudeFt, departureFt: null, mayClimb, cruiseAltitudeFt, cruiseTasKt, cruiseNoWindKt, speedRatio, speedFactor: 1,
   };
   const { crossings, usedStillAir } = flyAll([here, ...ahead], state, perf, data, fieldFt, weather.at);
+  if ((crossings.at(-1)?.altitudeFt ?? 0) > fieldFt + JOIN.tooHighFt) reasons.push('Too high for a normal descent');
   reasons.push(...weatherReasons(weather, usedStillAir, now));
   return { crossings, distanceNm: crossings.at(-1)?.distanceNm ?? 0, reasons };
 }

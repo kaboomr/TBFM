@@ -80,6 +80,17 @@ describe('parseRoute with the FAA data', () => {
     expect(names(r)).toBe('42N160E 45N180E 45N130W KYLLE LMT KDFW');
     expect(r.startsLate).toBe(true);
   });
+  it('follows an airway through Canada and back into the US', () => {
+    expect(names(parse('KORD', 'KJFK', 'GIJ J554 JHW J70 LVZ'))).toBe(
+      'KORD GIJ BENJO CRL CFHFC CFJGT COHOW SURLY JHW HOXIE DMACK STENT MAGIO LVZ KJFK',
+    );
+  });
+  it('drops a foreign point that matches a US name', () => {
+    // JORDY is off Australia here. The FAA data has only the JORDY in Iowa.
+    const r = parse('YMML', 'KLAX', 'NOBAR A579 JORDY DCT 2859S16018E 2739S16300E 0039N17006W 3010N12533W DCT WEDES B581 FICKY GOATZ2');
+    expect(r.points[0]?.name).toBe('2859S16018E');
+    expect(r.startsLate).toBe(true);
+  });
   it('gives no path for an unknown destination', () => {
     expect(parse('KDFW', 'EGLL', 'DCT').points).toEqual([]);
   });
