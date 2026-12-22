@@ -1,5 +1,5 @@
 import type { FlowMatch, FlowRule } from './flows.ts';
-import { bearingDeg, distanceNm } from './geo.ts';
+import { distanceNm } from './geo.ts';
 import type { FlowContext, FlowFlight, FlowPlan, FlowState } from './releases.ts';
 import type { LatLon, Sec } from './types.ts';
 
@@ -9,9 +9,8 @@ import type { LatLon, Sec } from './types.ts';
  * code with it, so a mistake there cannot hide itself. All settings are ours.
  */
 export const FLOW_CHECK = {
-  stepSec: 10,
-  /** Just before an angled merge the two ways of measuring differ by up to 0.7 nm. The rest is rounding. */
-  toleranceNm: 0.8,
+  /** Rounding, and straight lines between the points of a path. */
+  toleranceNm: 0.2,
   toleranceSec: 1,
   widthNm: 5,
   terminalNm: 40,
@@ -20,7 +19,7 @@ export const FLOW_CHECK = {
 };
 
 export interface FlowProblem {
-  rule: 'spacing' | 'join' | 'past' | 'takeoff' | 'early' | 'missing';
+  rule: 'spacing' | 'past' | 'takeoff' | 'early' | 'missing';
   /** Leader first. */
   ids: string[];
   text: string;
@@ -33,6 +32,8 @@ interface Mover {
   early: number;
   late: number;
   ground: boolean;
+  /** Already given its time, so a small change in a prediction is not reported. */
+  issued: boolean;
 }
 
 /** Everything about a mover at one time, by straight lines between its points. */
@@ -54,28 +55,6 @@ function whenAt(m: Mover, nm: number): { time: Sec; kt: number; at: LatLon } | n
   return { time: mix(a.time, b.time), kt: mix(a.kt, b.kt), at: { lat: mix(a.at.lat, b.at.lat), lon: mix(a.at.lon, b.at.lon) } };
 }
 
-/** Where a position falls on another flight's path, if it is on it and going the same way. */
-function along(m: Mover, p: LatLon, course: number): number | null {
-  let best: { off: number; nm: number } | null = null;
-  const k = Math.cos((p.lat * Math.PI) / 180);
-  for (let i = 1; i < m.points.length; i++) {
-    const [a, b] = [m.points[i - 1], m.points[i]];
-    if (!a || !b) continue;
-    const [bx, by] = [(b.at.lon - a.at.lon) * k * 60, (b.at.lat - a.at.lat) * 60];
-    const [px, py] = [(p.lon - a.at.lon) * k * 60, (p.lat - a.at.lat) * 60];
-    const length = Math.hypot(bx, by) || 1;
-    const run = (px * bx + py * by) / length;
-    if (run < -0.7 || run > length + 0.7) continue;
-    const share = Math.max(0, Math.min(1, run / length));
-    const off = Math.hypot(px - share * bx, py - share * by);
-    if (off > FLOW_CHECK.widthNm || off >= (best?.off ?? Infinity)) continue;
-    const turn = Math.abs(((bearingDeg(a.at, b.at) - course + 540) % 360) - 180);
-    // A steeper merge has to be closer before "behind" means anything.
-    if (turn <= 60 && off * Math.tan((turn / 2) * (Math.PI / 180)) <= 0.7) best = { off, nm: a.nm + share * (b.nm - a.nm) };
-  }
-  return best?.nm ?? null;
-}
-
 const near = (p: LatLon, places: (LatLon | null)[], nm: number): boolean => places.some((x) => x !== null && distanceNm(p, x) < nm);
 
 function pair(rule: FlowRule, a: Mover, b: Mover, ctx: FlowContext): FlowProblem | null {
@@ -92,25 +71,20 @@ function pair(rule: FlowRule, a: Mover, b: Mover, ctx: FlowContext): FlowProblem
   const close = lead.late + trail.early;
   const gap = second.time - first.time - close;
   const needed = (miles / Math.min(first.kt, second.kt)) * 3600;
-  if (gap < needed - FLOW_CHECK.toleranceSec) return say('spacing', `${Math.round(gap)} s behind, and needs ${Math.ceil(needed)} s behind,`);
+  const slack = lead.issued || trail.issued ? (ctx.alertSec ?? 0) : 0;
+  if (gap < needed - FLOW_CHECK.toleranceSec - slack) return say('spacing', `${Math.round(gap)} s behind, and needs ${Math.ceil(needed)} s behind,`);
 
-  // Every place they share before that, joins included.
-  const homes = [lead.f.home, trail.f.home];
-  for (let t = Math.ceil(first.time); t > first.time - 3 * 3600; t -= FLOW_CHECK.stepSec) {
-    const [p, q] = [where(lead, t), where(trail, t + close)];
-    if (!p || !q) break;
-    if (near(p.at, homes, FLOW_CHECK.terminalNm) || near(q.at, homes, FLOW_CHECK.terminalNm)) continue;
-    const next = where(trail, t + close + 5);
-    const on = next && along(lead, q.at, bearingDeg(q.at, next.at));
-    if (on === null) continue;
-    const apart = p.nm - on;
-    if (apart < miles - FLOW_CHECK.toleranceNm) return say('join', `only ${apart.toFixed(1)} nm behind, ${Math.round(lead.match.nm - on)} nm before the place,`);
-  }
+  // The miles themselves, by moving both. If it is still on the ground then, how far on the one ahead is later.
+  const behind = where(trail, first.time + close);
+  const onward = where(lead, second.time - close);
+  const apart = trail.match.nm >= miles ? behind && trail.match.nm - behind.nm : onward && onward.nm - lead.match.nm;
+  if (apart !== null && apart < miles - FLOW_CHECK.toleranceNm - (slack * Math.max(first.kt, second.kt)) / 3600) return say('spacing', `${apart.toFixed(1)} nm behind at the place, and needs ${miles} nm behind,`);
+  // Nothing before the place is checked: they may be closer on the way to it.
   // And for a while past it, so that a faster one does not close up.
   for (let x = 5; x <= rule.pastNm; x += 5) {
     const [p, q] = [whenAt(lead, lead.match.nm + x), whenAt(trail, trail.match.nm + x)];
     if (!p || !q || distanceNm(p.at, q.at) > FLOW_CHECK.widthNm || near(p.at, [lead.f.goal, trail.f.goal], FLOW_CHECK.terminalNm + FLOW_CHECK.edgeNm)) break;
-    if (q.time - p.time - close < needed - 5 * FLOW_CHECK.toleranceSec) return say('past', `closing up to ${Math.round(q.time - p.time - close)} s, ${x} nm past the place, behind`);
+    if (q.time - p.time - close < needed - 5 * FLOW_CHECK.toleranceSec - slack) return say('past', `closing up to ${Math.round(q.time - p.time - close)} s, ${x} nm past the place, behind`);
   }
   return null;
 }
@@ -127,11 +101,11 @@ export function checkFlows(plan: FlowPlan, state: FlowState, flights: FlowFlight
     const row = rows.get(f.id);
     if (f.airborne) {
       if (state.controls[f.id]?.sta) return null; // its path is the controller's own wish
-      return { f, early: 0, late: 0, ground: false, points: listOf(f, ctx.now) };
+      return { f, early: 0, late: 0, ground: false, issued: false, points: listOf(f, ctx.now) };
     }
     if (!row || row.stage === 'notReady' || row.release === null) return null;
     const { earlySec, lateSec } = row.window;
-    return { f, ground: true, points: listOf(f, row.release), early: Math.min(earlySec, Math.max(0, row.release - ctx.now)), late: row.release < ctx.now ? Math.max(0, lateSec - (ctx.now - row.release)) : lateSec };
+    return { f, ground: true, issued: row.stage === 'issued', points: listOf(f, row.release), early: Math.min(earlySec, Math.max(0, row.release - ctx.now)), late: row.release < ctx.now ? Math.max(0, lateSec - (ctx.now - row.release)) : lateSec };
   };
 
   const movers = new Map<string, Omit<Mover, 'match'>>();

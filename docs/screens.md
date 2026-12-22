@@ -32,10 +32,10 @@ own reason, up to six flights.
 | Part | What it shows |
 |---|---|
 | Flows | Saved in this browser by center. A flow that is on is listed whichever center you pick. Only ZTL has examples, and they are made up |
-| Next available release | Type a callsign. The time, window, neighbours and reason appear at once |
+| Next available release | Type a callsign. The time, neighbours and reason appear at once |
 | Stop and go | For one departure airport: when to stop, when to resume, and who could go in each gap. Times marked "try" are suggestions |
 | Ladder | Release (wheels-up) times from one airport, with "now" at the bottom. **Everyone on it is flying or released.** Waiting flights are listed above it |
-| Releases | By departure airport: ready time, release, window, countdown, delay, status and next step |
+| Releases | By departure airport: ready time, release, countdown, delay, status and next step |
 | Map | Centers, the place, matching routes and airports. Under each callsign: miles behind the flight ahead now, if it is following it, and predicted at the place |
 
 ### Using the ladder
@@ -48,28 +48,29 @@ The same goes for a flight released from another airport. If several airports ha
   (30 s) or Page Up and Page Down (5 minutes), then press Enter. "Undo" takes it back.
 - **Move:** drag a released flight to any gap, earlier or later. It moves at once if the time fits. Give the pilot the new
   time. "Undo" puts the old release back.
-- **Green** is every gap the picked flight fits. **Yellow with a dashed edge** fits only with a smaller release window
-  than the one you chose. That flight then gets the smaller window, and the message says so.
+- **Green** is every gap the picked flight fits.
+- **All** at the top shows every departure airport together, each flight at its own takeoff time. Airports are not the same
+  flying time from the place, so a gap may not line up with a flight released from another airport. The green is still right.
+- Close to the edge of a gap, the time snaps to the edge, which is as close as the miles allow.
 - A time that breaks the spacing is refused, with the reason and the next time that fits.
 - Gaps start 1 minute from now. Taxi time does not hide any, but you are told if a flight may not be ready that soon.
 
-Beside each pair are the miles predicted, the miles needed, and whether the picked flight fits between them, or how much
-too short the gap is. A gap must be over twice the miles in trail, because the new flight needs its miles on both sides,
-plus 20 s and the release window.
+Beside each pair are the miles predicted at the flow's place, the miles needed there, and whether the picked flight fits between them, or how much
+too short the gap is. A gap must be over twice the miles in trail, because the new flight needs its miles on both sides.
 
 ### Example: 30 departures and 3 overflights
 
 KATL to KORD over GLAZR at 20 miles, with 3 overflights on Q118. "Stop and go" gives the last takeoff before each
-overflight and the first one after it. With the window of 1 minute each way, one departure can go about every 5½ minutes, so
-30 take nearly 3 hours. With no window at all it would be about every 3½ minutes.
+overflight and the first one after it. One departure can go every 2:41,
+so all 30 take about an hour and a half.
 
 ## What is approximate
 
 - Flights in the air are placed on the ladder for the picked flight's flying time, or the next waiting flight's if none is picked. They
   can shift a little when you pick another type. The green gaps are worked out for the picked flight itself.
 - Stop and go times suit every type waiting, so one that climbs differently may still fit inside a stop.
-- "Room for about 2 more" uses the flow's miles, the speed of the second flight and your release window. A join,
-  wake turbulence or a fast follower can leave less room. The release list has the exact answer.
+- "Room for about 2 more" uses the flow's miles, and the speed of the second flight. Wake
+  turbulence or a fast follower can leave less room. The release list has the exact answer.
 - The acceptance rate line does not fall when one runway of several closes, because the published
   rate does not say how it is shared. Closing all of them does count.
 - The load graph counts flights in the air and departures released here with a landing time. It does not count others on the ground.

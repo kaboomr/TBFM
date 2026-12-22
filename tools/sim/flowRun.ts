@@ -24,7 +24,7 @@ export interface FlowResult {
   flights: number;
   /** Neighbours over the fix with at least one departure. */
   pairs: number;
-  /** Too close by more than a second, and by more than 30, at the worst place they share. */
+  /** Too close by more than a second, and by more than 30, at the place or past it. */
   short: number;
   short30: number;
   /** Mean wait between being able to go and going. */
@@ -118,7 +118,7 @@ export function flyFlow(seed: number, errors: FlowErrors, window: Window, option
     }
   }
 
-  // What really happened, at every place each pair shares.
+  // What really happened, at the place and past it.
   const truth = [...over.map((x) => ({ x, at: x.tookOff ?? 0, ground: false })), ...waiting.map((w) => ({ x: w.x, at: w.goes ?? 0, ground: true }))].map(({ x, at, ground }) => {
     const { motion } = realPath(x, x.type);
     const flown: Motion = { ...motion, time: motion.time.map((t) => at + t / (x.factor ?? 1)), kt: motion.kt.map((v) => v * (x.factor ?? 1)) };
@@ -129,7 +129,7 @@ export function flyFlow(seed: number, errors: FlowErrors, window: Window, option
     const [a, b] = [truth[i - 1], truth[i]];
     if (!a?.f || !b?.f || (!a.ground && !b.ground)) continue;
     result.pairs++;
-    const lose = shortage(a.flown, b.flown, sharedPath(a.flown, b.flown, a.nm, b.nm, main.pastNm, [a.f.home, b.f.home], [a.f.goal, b.f.goal]), false, main.miles).sec;
+    const lose = shortage(a.flown, b.flown, sharedPath(a.flown, b.flown, a.nm, b.nm, main.pastNm, [a.f.goal, b.f.goal]), false, main.miles).sec;
     if (lose > 1) result.short++;
     if (lose > 30) result.short30++;
   }

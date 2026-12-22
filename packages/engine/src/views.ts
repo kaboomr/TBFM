@@ -1,6 +1,5 @@
 import { trailGap } from './motion.ts';
-import { type Fit, type FlowPlan, type Neighbour, type Stage, type Window } from './releases.ts';
-import type { Range } from './solve.ts';
+import { type FlowPlan, type Neighbour, type Stage, type Window } from './releases.ts';
 import { closures, delayOf, needsHold, type Schedule, type Settings, type Slot } from './schedule.ts';
 import type { FlowRule } from './flows.ts';
 import type { AirportConfig, Sec, Sourced } from './types.ts';
@@ -156,7 +155,7 @@ export interface StreamFlight {
 export interface StreamPair extends Omit<Neighbour, 'id' | 'callsign'> {
   lead: { id: string; callsign: string; at: Sec };
   trail: { id: string; callsign: string; at: Sec };
-  /** Seconds these two need between them at the place, joins and overtaking included. */
+  /** Seconds these two need between them at the place, overtaking after it included. */
   needSec: number;
   /** About how many more departures fit between them. */
   room: number;
@@ -189,7 +188,7 @@ export function streamAt(plan: FlowPlan, rule: FlowRule, window: Window): { flig
 
 
 export interface LadderFlight extends StreamFlight {
-  /** Leaves from the airport of this ladder, and is still on the ground. */
+  /** Leaves from the airport of this ladder, or any if it is for all, and is still on the ground. */
   own: boolean;
   /** Its release. For anyone else, the takeoff from this airport that would meet it at the place. */
   wheelsUp: Sec;
@@ -197,33 +196,23 @@ export interface LadderFlight extends StreamFlight {
 
 /**
  * The stream of one flow by takeoff time from one airport: what a controller giving releases there
- * works in. `flyingSec` is how long a departure takes from wheels-up to the place. Ours.
+ * works in. `flyingSec` is how long a departure takes from wheels-up to the place. With no airport
+ * given, departures from everywhere are on it, each at its own takeoff time. Ours.
  */
-export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport: string, flyingSec: number): { flights: LadderFlight[]; pairs: (StreamPair & { from: Sec; to: Sec })[] } {
+export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport: string | null, flyingSec: number): { flights: LadderFlight[]; pairs: (StreamPair & { from: Sec; to: Sec })[] } {
   const { flights, pairs } = streamAt(plan, rule, window);
   const placed = flights.map((f): LadderFlight => {
     const row = f.airborne ? undefined : plan.departures.find((d) => d.id === f.id);
-    const own = row?.departure === airport && row.release !== null;
+    const own = row !== undefined && row.release !== null && (airport === null || row.departure === airport);
     return { ...f, own, wheelsUp: own ? (row.release ?? f.at) : f.at - flyingSec };
   }).sort((a, b) => a.wheelsUp - b.wheelsUp || (a.id < b.id ? -1 : 1));
   const at = new Map(placed.map((f) => [f.id, f.wheelsUp]));
   return {
     flights: placed,
-    pairs: pairs.map((p) => ({ ...p, from: at.get(p.lead.id) ?? 0, to: at.get(p.trail.id) ?? 0 })).sort((a, b) => a.from + a.to - b.from - b.to),
+    // From airports at different distances, the one that takes off first may cross second.
+    pairs: pairs.map((p) => {
+      const [a, b] = [at.get(p.lead.id) ?? 0, at.get(p.trail.id) ?? 0];
+      return { ...p, from: Math.min(a, b), to: Math.max(a, b) };
+    }).sort((a, b) => a.from + a.to - b.from - b.to),
   };
-}
-
-/**
- * The gaps to draw for a flight: every time it could have, each marked with the widest window that
- * fits there. `fits` starts with the usual window. No two overlap. Ours.
- */
-export function gapBands(fits: Fit[]): { window: Window; tight: boolean; from: Sec; to: Sec }[] {
-  const bands: { window: Window; tight: boolean; from: Sec; to: Sec }[] = [];
-  fits.forEach(({ window, ranges }, i) => {
-    let left = ranges;
-    for (const b of bands) left = left.flatMap(([from, to]): Range[] => [[from, Math.min(to, b.from)], [Math.max(from, b.to), to]]);
-    // Under a second is only rounding.
-    bands.push(...left.filter(([from, to]) => to - from >= 1).map(([from, to]) => ({ window, tight: i > 0, from, to })));
-  });
-  return bands.sort((a, b) => a.from - b.from);
 }

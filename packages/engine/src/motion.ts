@@ -14,12 +14,9 @@ export const SHARED = {
   widthNm: 5,
   /** And they must point the same way within this angle. A crossing path is not shared. */
   courseDeg: 60,
-  /**
-   * Just before two routes merge at an angle, the miles between two flights depend on whose
-   * route they are measured along. The path counts as shared once that is under this.
-   */
+  /** On a route that bends, the miles depend on whose route they are measured along. A place counts as shared if that is under this. */
   doubtNm: 0.7,
-  /** This close to an airport, tower and approach space the traffic, and speeds differ too much for miles in trail. */
+  /** This close to the destination, approach control spaces the traffic. */
   terminalNm: 40,
 };
 
@@ -154,62 +151,55 @@ export function nearestOn(m: Motion, p: LatLon, withinNm: number, course: number
 /** The two flights at one place: how far along each path it is. */
 export type SharedPoint = [aNm: number, bNm: number];
 export interface SharedPath {
-  /** Up to and including the flow fix. The last is always the crossing itself. */
-  before: SharedPoint[];
+  /** The flow's place itself. */
+  fix: SharedPoint;
   /** Past it, for as long as the paths stay together. */
   after: SharedPoint[];
 }
 
 /**
- * Every place two flights share on the way to the crossing and for `pastNm` beyond it.
- * Paths are compared by position, so two routes that merge without sharing a fix name
- * are still found. Places near either departure airport or the destination are left out.
+ * The place of the flow, and every place two flights share for `pastNm` beyond it. Paths are
+ * compared by position, so fix names do not matter. Places before the flow's own are left out:
+ * miles in trail are measured there and not on the way to it. Near the destination is left out too.
  */
-export function sharedPath(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, homes: (LatLon | null)[], destinations: (LatLon | null)[]): SharedPath {
+export function sharedPath(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, destinations: (LatLon | null)[]): SharedPath {
   // Only places matter, not times, and a path keeps its list of places when it is moved in time.
   const near = sharedCache.get(a.at) ?? new WeakMap<LatLon[], Map<string, SharedPath>>();
   sharedCache.set(a.at, near);
   const known = near.get(b.at) ?? new Map<string, SharedPath>();
   near.set(b.at, known);
-  const key = JSON.stringify([aCross, bCross, pastNm, homes, destinations]);
+  const key = JSON.stringify([aCross, bCross, pastNm, destinations]);
   let path = known.get(key);
-  if (!path) known.set(key, path = findShared(a, b, aCross, bCross, pastNm, homes, destinations));
+  if (!path) {
+    const turned = sharedFrom(b, a, bCross, aCross, pastNm, destinations).map(([x, y]): SharedPoint => [y, x]);
+    known.set(key, path = { fix: [aCross, bCross], after: [...sharedFrom(a, b, aCross, bCross, pastNm, destinations), ...turned] });
+  }
   return path;
 }
 const sharedCache = new WeakMap<LatLon[], WeakMap<LatLon[], Map<string, SharedPath>>>();
 
-function findShared(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, homes: (LatLon | null)[], destinations: (LatLon | null)[]): SharedPath {
-  const one = sharedFrom(a, b, aCross, bCross, pastNm, homes, destinations);
-  const two = sharedFrom(b, a, bCross, aCross, pastNm, homes, destinations);
-  const turned = (list: SharedPoint[]): SharedPoint[] => list.map(([x, y]) => [y, x]);
-  return { before: [...one.before, ...turned(two.before), [aCross, bCross]], after: [...one.after, ...turned(two.after)] };
-}
-
-/** The points of `a` that are also on `b`. */
-function sharedFrom(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, homes: (LatLon | null)[], destinations: (LatLon | null)[]): SharedPath {
-  const near = (p: LatLon, places: (LatLon | null)[]): boolean => places.some((h) => h !== null && distanceNm(h, p) < SHARED.terminalNm);
-  const before: SharedPoint[] = [];
+/** The points of `a` past the crossing that are also on `b`. */
+function sharedFrom(a: Motion, b: Motion, aCross: number, bCross: number, pastNm: number, destinations: (LatLon | null)[]): SharedPoint[] {
   const after: SharedPoint[] = [];
   const end = aCross + pastNm;
   for (let i = 0; i < a.at.length; i++) {
     let nm = a.nm[i] ?? 0;
     let p = a.at[i];
+    if (nm <= aCross + 0.01) continue;
     if (nm > end) {
       // The last place to look at is the end itself, not the point before it.
-      const start = a.nm[i - 1] ?? 0;
-      if (i === 0 || start >= end || pastNm === 0) break;
+      if (i === 0 || (a.nm[i - 1] ?? 0) >= end || pastNm === 0) break;
       p = placeAt(a, end);
       nm = end;
     }
     const [from, to] = i + 1 < a.at.length ? [p, a.at[i + 1]] : [a.at[i - 1], p];
-    if (!p || !from || !to || Math.abs(nm - aCross) < 0.01) continue;
-    const past = nm > aCross;
-    if (near(p, homes) || (past && near(p, destinations))) continue;
+    if (!p || !from || !to) continue;
+    const here = p;
+    if (destinations.some((x) => x !== null && distanceNm(x, here) < SHARED.terminalNm)) continue;
     const foot = nearestOn(b, p, SHARED.widthNm, bearingDeg(from, to));
-    if (!foot || foot.nm > bCross !== past) continue;
-    (past ? after : before).push([nm, foot.nm]);
+    if (foot && foot.nm > bCross) after.push([nm, foot.nm]);
   }
-  return { before, after };
+  return after;
 }
 
 /**
@@ -229,13 +219,20 @@ export interface Shortage {
   nm: number;
 }
 
+/** Miles between two flights when the one ahead crosses the place. If the one behind has not taken off by then, how far on the one ahead is when it crosses. */
+export function milesAtFix(leader: Motion, follower: Motion, leadFix: number, trailFix: number): number {
+  const crosses = timeAt(leader, leadFix);
+  return (follower.time[0] ?? 0) <= crosses ? trailFix - distanceAt(follower, crosses) : distanceAt(leader, timeAt(follower, trailFix)) - leadFix;
+}
+
 /**
- * How much later the follower must be so that spacing holds everywhere the paths are shared.
+ * How much later the follower must be so that the spacing holds at the place of the flow, and is
+ * kept after it. Nothing before the place counts: a pair may be closer there and draw apart as
+ * the one ahead, then the one behind, speeds up. Decided by the user on 22 December 2026.
  *
- * At each place up to the fix: the gap formula with the speeds there, and a full `miles`
- * between the two as they really fly, along either path. That matters when one of them is
- * still accelerating. Past the fix: the gap formula again, with predicted flying times in place of
- * constant speeds. For constant speeds this gives exactly `trailGap`.
+ * At the place: the gap formula with the speeds there, and a full `miles` between the two as
+ * they really fly, since one may still be accelerating. Past it: the gap formula again, with predicted
+ * flying times in place of constant speeds. For constant speeds this gives exactly `trailGap`.
  */
 export function shortage(leader: Motion, follower: Motion, shared: SharedPath, swap: boolean, miles: number): Shortage {
   // Moving either flight in time moves the answer by just as much, so each pair of paths is worked out once.
@@ -264,16 +261,13 @@ function findShortage(leader: Motion, follower: Motion, shared: SharedPath, swap
     if (sec > worst.sec) worst = { sec, nm };
   };
   const sides = ([a, b]: SharedPoint): SharedPoint => (swap ? [b, a] : [a, b]);
-  let atFix = 0;
-  const leadFix = sides(shared.before.at(-1) ?? [0, 0])[0];
-  for (const point of shared.before) {
-    const [lead, trail] = sides(point);
-    const leaderTime = timeAt(leader, lead);
-    atFix = trailGap(miles, speedAt(leader, lead), speedAt(follower, trail));
-    take(atFix - (timeAt(follower, trail) - leaderTime), trail);
-    take(leaderTime - timeAt(follower, trail - miles), trail);
-    if (lead + miles <= leadFix) take(timeAt(leader, lead + miles) - timeAt(follower, trail), trail);
-  }
+  const [leadFix, trailFix] = sides(shared.fix);
+  const atFix = trailGap(miles, speedAt(leader, leadFix), speedAt(follower, trailFix));
+  const crosses = timeAt(leader, leadFix);
+  take(atFix - (timeAt(follower, trailFix) - crosses), trailFix);
+  // If the place is too near its airport to be that far back, the one ahead must be that far on.
+  if (trailFix >= miles) take(crosses - timeAt(follower, trailFix - miles), trailFix);
+  else take(timeAt(leader, leadFix + miles) - timeAt(follower, trailFix), trailFix);
   for (const point of shared.after) {
     const [lead, trail] = sides(point);
     take(atFix - (timeAt(follower, trail) - timeAt(leader, lead)), trail);

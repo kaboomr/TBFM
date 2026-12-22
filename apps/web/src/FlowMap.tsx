@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent, type PointerEvent } from 'react';
-import { airportPosition, bearingDeg, distanceAt, placeAt, placesNamed, placeText, streamAt, type FlowFlight, type FlowPlan, type FlowRule, type LatLon, type NavData, type Window } from '@tbfm/engine';
+import { airportPosition, bearingDeg, distanceAt, placeAt, placesNamed, placeText, streamAt, type FlowFlight, type FlowPlan, type FlowRule, type LatLon, type NavData } from '@tbfm/engine';
+import { ALERT_SEC, EXACT } from './useFlows.ts';
 import { useWidth } from './useWidth.ts';
 
 type Point = [x: number, y: number];
@@ -15,8 +16,8 @@ const HOME: View = { x: 0, y: 0, zoom: 1 };
  * One flow on a flat map: center boundaries, the place, the routes that match and the spacing
  * now. Drawn from FAA data, with no map service. Flat, so distances far from the middle are only roughly right.
  */
-export function FlowMap({ rule, plan, flights, nav, window, now, chosen, onChoose }: {
-  rule: FlowRule; plan: FlowPlan; flights: FlowFlight[]; nav: NavData; window: Window; now: number; chosen: string | null; onChoose: (id: string) => void;
+export function FlowMap({ rule, plan, flights, nav, now, chosen, onChoose }: {
+  rule: FlowRule; plan: FlowPlan; flights: FlowFlight[]; nav: NavData; now: number; chosen: string | null; onChoose: (id: string) => void;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>(800);
   const [view, setView] = useState(HOME);
@@ -45,12 +46,12 @@ export function FlowMap({ rule, plan, flights, nav, window, now, chosen, onChoos
   const line = (points: LatLon[]): string => points.map((p) => at(p).map((n) => n.toFixed(1)).join(',')).join(' ');
   const ring = (r: number[]): LatLon[] => r.flatMap((lat, i) => (i % 2 === 0 ? [{ lat, lon: r[i + 1] ?? 0 }] : []));
 
-  const { pairs } = streamAt(plan, rule, window);
+  const { pairs } = streamAt(plan, rule, EXACT);
   const planes = mine.filter((m) => m.f.airborne).map((m) => {
     const nm = distanceAt(m.path, now);
     const here = placeAt(m.path, nm);
     const pair = pairs.find((p) => p.trail.id === m.f.id);
-    const bad = pair !== undefined && pair.spareSec < -5;
+    const bad = pair !== undefined && pair.spareSec < -ALERT_SEC;
     return { ...m, here, heading: bearingDeg(here, placeAt(m.path, nm + 3)), spacing: pair ? `${pair.nowNm === null ? '' : `now ${pair.nowNm.toFixed(0)}, `}${pair.nm.toFixed(0)} nm at place${bad ? ' TOO CLOSE' : ''}` : 'first', bad, lead: pair?.lead };
   });
 

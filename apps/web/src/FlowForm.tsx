@@ -6,7 +6,7 @@ import type { Flows } from './useFlows.ts';
 const words = (s: string): string[] => s.toUpperCase().split(/[\s,]+/).filter(Boolean);
 const number = (s: string): number | null => (s.trim() === '' || !Number.isFinite(Number(s)) ? null : Number(s));
 
-type Text = Record<'name' | 'destinations' | 'centers' | 'a' | 'b' | 'miles' | 'bands' | 'departures' | 'lowest' | 'highest' | 'types' | 'from' | 'to' | 'extra' | 'past' | 'assume' | 'exempt' | 'reason' | 'requestedBy' | 'providedBy', string>;
+type Text = Record<'name' | 'destinations' | 'centers' | 'a' | 'b' | 'miles' | 'bands' | 'departures' | 'lowest' | 'highest' | 'types' | 'from' | 'to' | 'past' | 'assume' | 'exempt' | 'reason' | 'requestedBy' | 'providedBy', string>;
 
 const textOf = (r: FlowRule): Text => ({
   name: r.name, destinations: r.destinations.join(' '), centers: r.centers.join(' '),
@@ -15,7 +15,7 @@ const textOf = (r: FlowRule): Text => ({
   miles: String(r.miles), bands: r.bandsFt.map((f) => f / 100).join(' '), departures: r.departures.join(' '),
   lowest: r.lowestFt === null ? '' : String(r.lowestFt / 100), highest: r.highestFt === null ? '' : String(r.highestFt / 100), types: r.types.join(' '),
   from: r.from === null ? '' : utc(r.from).replace(':', ''), to: r.to === null ? '' : utc(r.to).replace(':', ''),
-  extra: String(r.extraSec), past: String(r.pastNm), assume: String(r.assumeNm), exempt: r.exempt.join(' '), reason: r.reason, requestedBy: r.requestedBy, providedBy: r.providedBy,
+  past: String(r.pastNm), assume: String(r.assumeNm), exempt: r.exempt.join(' '), reason: r.reason, requestedBy: r.requestedBy, providedBy: r.providedBy,
 });
 
 const chosenIn = (p: FlowPlace): Record<string, LatLon> =>
@@ -42,7 +42,7 @@ export function FlowForm({ rule, flows, nav, now, onDraft, onSave, onCancel }: {
     ...rule, name: text.name.trim() || `${words(text.destinations).join(' ')} over ${placeText(place)}`, destinations: words(text.destinations), centers: words(text.centers), centerUse, place,
     miles: number(text.miles) ?? 0, streams, bandsFt: words(text.bands).map((x) => Number(x) * 100).filter(Number.isFinite), departures: words(text.departures),
     lowestFt: hundreds(text.lowest), highestFt: hundreds(text.highest), types: words(text.types), from, to: text.to ? nextTime(text.to, from ?? now) : null,
-    extraSec: number(text.extra) ?? 0, pastNm: number(text.past) ?? 0, assumeNm: number(text.assume) ?? 0, exempt: words(text.exempt), reason: text.reason, requestedBy: text.requestedBy, providedBy: text.providedBy,
+    extraSec: 0, pastNm: number(text.past) ?? 0, assumeNm: number(text.assume) ?? 0, exempt: words(text.exempt), reason: text.reason, requestedBy: text.requestedBy, providedBy: text.providedBy,
   };
   const destinations = draft.destinations.filter((d) => /^[A-Z0-9]{4}$/.test(d)).join(' ');
   useEffect(() => {
@@ -125,7 +125,6 @@ export function FlowForm({ rule, flows, nav, now, onDraft, onSave, onCancel }: {
           {field('highest', 'Highest (hundreds of ft)', '', '6rem')}
         </div>
         <div className="row">
-          {field('extra', 'Extra spacing (s), provisional', '', '7rem')}
           {field('past', 'Hold spacing this far past (nm)', '', '7rem')}
           {field('assume', 'Keep space for unclear flights within (nm)', '', '7rem')}
           {field('exempt', 'Never delay (callsigns)')}

@@ -57,27 +57,32 @@ Who is placed first:
 
 Flights from all airports are in one list.
 
-## Spacing at the joins
+## Where the miles are measured
 
-Miles in trail must hold wherever two flights share a route, not only at the flow's place.
-From KATL to KCLT, a departure joins the stream from the west at CNTLR, only 47 nm after takeoff
-and still climbing. So the scheduler checks each pair along the whole shared route:
+**At the flow's place only.** If you set 20, two flights have 20 miles between them there. This replaces the milestone 5 rule that
+the miles must hold everywhere two flights share a route. Decided by the user on 22 December 2026.
 
-- It starts where the routes are within 5 nm and point the same way within 60 degrees.
-- It ends 50 nm past the flow's place (adjustable), so a faster flight behind does not close up.
-- It leaves out the first and last 40 nm, where approach control spaces traffic.
-- At each point it uses each flight's own predicted speed there, climb included.
-- It keeps the larger of the flow's miles and the wake minimum directly behind.
+- **Before the place** flights can be closer. Two jets off the same runway at KATL are about 13 miles apart 20 miles out, and 20 at
+  GLAZR, because each speeds up as it climbs. Nothing is blocked, delayed or flagged for that. It also means a jet may be
+  planned to pass a much slower flight on the way. Keeping those apart is the controller's job.
+- **At the place** each pair is worked out from its own two predicted speeds. When the first one crosses, the second is at
+  least the miles behind. The time between them is also at least the miles at the slower speed of the two.
+- **For 50 miles past it** (adjustable) that time is kept, so a faster flight behind still has the miles there. So a fast one behind a
+  slow one shows more than the miles at the place: it needs them as it closes up. The last 40 miles to the destination are left out.
+- The wake minimum directly behind counts at the place if it is more than the miles.
+- Departures from the same runway also keep the usual minimum time between takeoffs.
 
-Open a flight to see where the tightest point is and how much is spare.
+The same rule is used for green gaps, stop and go, the next available release, moves and warnings. The separate check
+measures it another way. The miles shown beside each pair are those at the place.
 
 ## After a release is issued
 
 - The time never changes on its own.
 - It is checked again on every update, about every 15 seconds. If spacing no longer holds, a red
   banner names the other flight and the shortfall, and offers a new time. Only you can accept it.
-- If only part of the window still works, it says which part.
-- If a flight has not left 1 minute after its window, its slot is freed and it is offered the next one. Nobody else moves.
+- Predictions move a little at every update, so a release is flagged only once it is more than 20 s short (ours). This is for
+  the warning only. No time is ever planned that close.
+- If a flight has not left 2 minutes after its release, its slot is freed and it is offered the next one. Nobody else moves.
 - After takeoff, the live ETA is used. If it is too close to the one ahead, the page shows how much
   time to lose and about what groundspeed would do it.
 
@@ -88,11 +93,11 @@ There is **no** "ignore changes of 2 minutes or less" rule. At 450 kt, 2 minutes
 Use the box beside the flow. Issued releases keep their times. The rest are worked out again. Issued ones
 that no longer fit are listed in red, each with a new time to accept.
 
-## The release window
+## No cushion
 
-The default is 1 minute early to 1 minute late, and is **still provisional**. We planned to choose
-it from measured errors, but there are not enough recordings yet. Each option shows the capacity it loses.
-The chance that spacing holds is not shown, for the same reason.
+Flights are spaced at exactly the miles you set, as if each one takes off on its time. Nothing is added for early or late
+takeoffs, or for errors in our times. That was asked for by the user: early and late takeoffs are the controller's job.
+Errors have not been measured yet, so nobody can say how often spacing will hold.
 
 ## A flow and arrival metering together
 
@@ -101,6 +106,10 @@ every meter fix and join on the way. Issuing it holds that landing time on the A
 Cancelling or missing it gives the time back.
 
 ## Simulation
+
+**With no cushion and miles measured at the place,** in the same eight flows: with no errors, no pair is too close and the
+mean wait is 15.9 minutes. With speeds up to 2% off, 19.0% are too close, and 8.3% by more than 30 s. The tables below are from
+before: a release window, 20 s extra, and spacing along the whole shared route.
 
 **These errors are made up. This compares settings. It is not an accuracy figure.** Eight flows, each
 14 overflights and 10 departures from four airports in about two hours, 20 miles in trail over CNTLR,
@@ -150,14 +159,14 @@ node tools/sim/flowRun.ts 8 0
 ## Checks
 
 A separate checker, which shares no spacing code with the scheduler, flies every plan and measures the miles between
-flights. It runs in the tests and on the page ("Release plan: Valid"). It allows 0.8 nm, because near an
-angled join the miles depend on whose route they are measured along.
+flights. It runs in the tests and on the page ("Release plan: Valid"). It allows 0.2 nm for rounding.
 
 | Case | Where |
 |---|---|
 | Two airports feeding one flow, busy overflights with few gaps, a flight under a flow and KDFW metering | `packages/engine/test/releases.random.test.ts` |
 | Exact fit, one second too small, faster follower, missed release, two rules at once | `packages/engine/test/releases.test.ts` |
 | Earliest time against trying every second | `packages/engine/test/releases.random.test.ts` |
+| Miles at the place only: identical jets, slow then fast, fast then slow, between two overflights, 30 departures and 3 overflights | `packages/engine/test/miles.test.ts` |
 | Stop and go with 30 departures and 3 overflights, and every gap on the ladder | `packages/engine/test/stopgo.test.ts` |
 | Moving a departure: 500 random moves never break the spacing. The stream and "room for more" | `packages/engine/test/views.test.ts` |
 | Unclear flights, include and exclude, warnings, repeated fix names, changing the miles. Includes a pilot who filed direct and passes about 5 nm from the fix as a departure crosses it | `packages/engine/test/unclear.test.ts` |

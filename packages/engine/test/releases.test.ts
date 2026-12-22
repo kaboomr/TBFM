@@ -81,31 +81,28 @@ describe('worked cases: 20 miles at 450 kt is 160 s', () => {
   });
 });
 
-describe('where departures join the stream', () => {
+describe('miles are measured at the place, not on the way to it', () => {
   /** Climbs out slowly and only reaches 450 kt near the fix. */
   const climber = toy({ id: 'DEP', from: WEST, kt: (nm) => Math.min(450, 200 + nm * 1.5) });
+  const at = Math.ceil(flying(climber));
 
-  test('spacing that is right at the fix can be wrong at the join, so the join decides', () => {
-    const at = Math.ceil(flying(climber));
+  test('a slow climber may be closer before the fix, and is not held up for it', () => {
     const flights = [toy({ id: 'A', crosses: at - 165 }), climber];
-    const plan = planReleases(READY('DEP'), flights, flowContext([rule()]));
-    // 165 s would do at the fix. The climber would be closing on the stream too early.
-    expect(crossing(plan, 'DEP')).toBeGreaterThan(at + 30);
-    expect(row(plan, 'DEP').crossings[0]?.ahead?.spareNm).toBeGreaterThan(80);
-    valid(plan, READY('DEP'), flights, flowContext([rule()]));
+    const ctx = flowContext([rule()]);
+    const plan = planReleases(READY('DEP'), flights, ctx);
+    expect(row(plan, 'DEP').release).toBe(T0 + RELEASE.leadSec);
+    expect(row(plan, 'DEP').crossings[0]?.ahead?.nm).toBeGreaterThanOrEqual(20);
+    valid(plan, READY('DEP'), flights, ctx);
   });
 
-  test('the checker sees a join that is too close even when the fix is fine', () => {
-    const at = Math.ceil(flying(climber));
-    const flights = [toy({ id: 'A', crosses: at - 165 }), climber];
+  test('the separate check looks at the place too', () => {
+    const flights = [toy({ id: 'A', crosses: at - 100 }), climber];
     const plan = planReleases(READY('DEP'), flights, flowContext([rule()]));
     const forced = { ...plan, departures: plan.departures.map((r) => ({ ...r, release: T0 })) };
-    const problems = checkFlows(forced, READY('DEP'), flights, flowContext([rule()]));
-    expect(problems.map((p) => p.rule)).toEqual(['early', 'join']);
+    expect(checkFlows(forced, READY('DEP'), flights, flowContext([rule()])).map((p) => p.rule)).toEqual(['early', 'spacing']);
   });
 
-  test('the overflight behind is protected at the join as well', () => {
-    const at = Math.ceil(flying(climber));
+  test('the overflight behind has its miles at the fix as well', () => {
     const flights = [toy({ id: 'B', crosses: at + 400, kt: 480 }), climber];
     const ctx = flowContext([rule()]);
     const plan = planReleases(READY('DEP'), flights, ctx);

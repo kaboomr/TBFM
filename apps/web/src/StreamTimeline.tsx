@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import { gapBands, ladderAt, placeText, spread, type DepartureRow, type Fit, type FlowPlan, type FlowRule, type Window } from '@tbfm/engine';
-import { delay, utc, utcSeconds, windowText } from './format.ts';
+import { ladderAt, placeText, spread, type DepartureRow, type Fit, type FlowPlan, type FlowRule } from '@tbfm/engine';
+import { delay, utc, utcSeconds } from './format.ts';
+import { ALERT_SEC, ALL, EXACT } from './useFlows.ts';
 
 const LABEL_PX = 18;
 const PAIR_PX = 34;
@@ -18,22 +19,22 @@ interface Drag {
 }
 
 /**
- * The ladder for one airport and flow, by wheels-up time, with "now" at the bottom. Departures are at
+ * The ladder for one airport, or all of them, and one flow, by wheels-up time, with "now" at the bottom. Departures are at
  * their release. A flight in the air is at the takeoff that would meet it at the place. Only flying
  * and released flights are on it. Waiting ones are above it, and putting one in a gap releases it.
  */
-export function StreamTimeline({ plan, airport, airports, onAirport, waiting, rule, window, tighter, now, chosen, fitsFor, onChoose, onPlace }: {
+export function StreamTimeline({ plan, airport, airports, onAirport, waiting, rule, now, chosen, fitFor, onChoose, onPlace }: {
   /** With no waiting flights in it. */
   plan: FlowPlan;
-  /** Undefined if no departure is in this flow. Then the times are those at the place. */
+  /** One airport, or ALL. Undefined if no departure is in this flow. Then the times are those at the place. */
   airport: string | undefined;
   /** Each airport with departures in this flow, and how many. */
   airports: [icao: string, count: number][];
   onAirport: (icao: string) => void;
   /** From this airport. */
   waiting: DepartureRow[];
-  rule: FlowRule; window: Window; tighter: Window[]; now: number; chosen: string | null;
-  fitsFor: (id: string) => Fit[];
+  rule: FlowRule; now: number; chosen: string | null;
+  fitFor: (id: string) => Fit | null;
   onChoose: (id: string) => void; onPlace: (d: DepartureRow, wheelsUp: number) => void;
 }) {
   const [minutes, setMinutes] = useState(90);
@@ -42,14 +43,15 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
   const ladder = useRef<HTMLDivElement>(null);
   const place = placeText(rule.place);
   const pickedId = drag?.id ?? chosen ?? '';
-  const rowOf = (id: string): DepartureRow | undefined => [...plan.departures, ...waiting].find((d) => d.id === id && d.departure === airport);
+  const here = (d: DepartureRow): boolean => airport === ALL || d.departure === airport;
+  const rowOf = (id: string): DepartureRow | undefined => [...plan.departures, ...waiting].find((d) => d.id === id && here(d));
   /** From wheels-up to the place. */
   const flying = (d: DepartureRow): number => (d.crossings.find((c) => c.rule === rule.id)?.at ?? 0) - (d.release ?? 0);
   const active = rowOf(pickedId);
   // Overflights are placed for the picked flight, or else the next one waiting.
-  const example = active ?? waiting[0] ?? plan.departures.find((d) => d.departure === airport);
+  const example = active ?? waiting[0] ?? plan.departures.find(here);
   const flyingSec = example ? flying(example) : 0;
-  const { flights, pairs } = useMemo(() => ladderAt(plan, rule, window, airport ?? '', flyingSec), [plan, rule, window, airport, flyingSec]);
+  const { flights, pairs } = useMemo(() => ladderAt(plan, rule, EXACT, airport === ALL ? null : (airport ?? ''), flyingSec), [plan, rule, airport, flyingSec]);
   const end = now + minutes * 60;
   const shown = flights.filter((f) => f.wheelsUp <= end && f.wheelsUp >= now - 60);
   const air = shown.filter((f) => !f.own);
@@ -66,34 +68,30 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
   const gapAt = labels(gaps.map((g) => g.at), PAIR_PX);
   const ticks = Array.from({ length: Math.ceil(minutes / 5) + 1 }, (_, i) => (Math.ceil(now / 300) + i) * 300).filter((t) => t <= end);
 
-  const fits = useMemo(() => fitsFor(pickedId), [fitsFor, pickedId]);
-  const bands = active ? gapBands(fits).filter((b) => b.to > now && b.from < end).map((b) => ({ ...b, to: Math.min(b.to, end) })) : [];
-  /** The widest window that a time allows. */
-  const windowAt = (t: number): Fit | undefined => fits.find((f) => f.ranges.some(([a, b]) => a <= t && t <= b));
+  const ranges = useMemo(() => fitFor(pickedId)?.ranges ?? [], [fitFor, pickedId]);
+  const bands = active ? ranges.map(([from, to]) => ({ from, to: Math.min(to, end) })).filter((b) => b.to > now && b.from < end) : [];
+  const fitsAt = (t: number): boolean => ranges.some(([a, b]) => a <= t && t <= b);
   // The words beside each pair are for the picked flight, or else the next one waiting.
   const nextId = pickedId || (waiting[0]?.id ?? '');
-  const exampleFits = useMemo(() => (nextId === '' ? [] : fitsFor(nextId)), [fitsFor, nextId]);
+  const exampleFit = useMemo(() => (nextId === '' ? null : fitFor(nextId)), [fitFor, nextId]);
   const roomText = (g: (typeof gaps)[number]): string => {
-    const spare = `${delay(Math.max(0, g.spareSec))} to spare`;
-    if (exampleFits.length === 0 || nextId === g.lead.id || nextId === g.trail.id) return spare;
-    const between = (f: Fit): [number, number] => [f.beside[g.lead.id]?.behind ?? -Infinity, f.beside[g.trail.id]?.ahead ?? Infinity];
-    const found = exampleFits.find((f) => { const [low, high] = between(f); return f.ranges.some(([a, b]) => Math.max(a, low) <= Math.min(b, high)); });
-    if (found && found === exampleFits[0]) return g.room > 1 ? `room for about ${g.room} more` : 'room for 1 more';
-    if (found) return `room for 1 at ${windowText(found.window)}`;
-    const [low, high] = between(exampleFits[0] ?? { window, ranges: [], beside: {} });
+    const spare = g.spareSec < -1 ? `${delay(-g.spareSec)} short` : `${delay(Math.max(0, g.spareSec))} to spare`;
+    if (!exampleFit || nextId === g.lead.id || nextId === g.trail.id) return spare;
+    const [low, high] = [exampleFit.beside[g.lead.id]?.behind ?? -Infinity, exampleFit.beside[g.trail.id]?.ahead ?? Infinity];
+    if (exampleFit.ranges.some(([a, b]) => Math.max(a, low) <= Math.min(b, high))) return g.room > 1 ? `room for about ${g.room} more` : 'room for 1 more';
     return low > high ? `${delay(low - high)} too short to add one` : 'too late to add one';
   };
-  /** To the edge of a gap, if just outside one. */
+  /** To the edge of a gap, if just outside one or within 3 pixels inside, so that "as close as allowed" can be hit. */
   const snap = (t: number): number => {
-    if (windowAt(t)) return t;
-    const edges = fits.flatMap((f) => f.ranges.flat()).filter((v) => Number.isFinite(v) && Math.abs(v - t) <= SNAP_SEC);
+    const reach = fitsAt(t) ? 3 / scale : SNAP_SEC;
+    const edges = ranges.map(([a, b]) => [Math.ceil(a), Math.floor(b)]).flat().filter((v) => Number.isFinite(v) && Math.abs(v - t) <= reach);
     return edges.sort((a, b) => Math.abs(a - t) - Math.abs(b - t))[0] ?? t;
   };
-  const fit = drag?.moved && drag.to !== null ? windowAt(drag.to) : undefined;
+  const fit = drag?.moved && drag.to !== null ? fitsAt(drag.to) : false;
   const verdict = (d: DepartureRow, t: number): string => {
     if (!fit) return t < now + 60 ? '✕ too soon' : '✕ no gap here';
     const sooner = d.stage === 'notReady' && t < d.earliest ? ', if it can be ready that soon' : '';
-    return `${fit === fits[0] ? '✓ fits' : `✓ fits with a tighter window, ${windowText(fit.window)}`}${sooner}`;
+    return `✓ fits${sooner}`;
   };
 
   /** The wheels-up time for a place on the ladder. */
@@ -148,7 +146,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
     <section className="timeline" aria-label={`Stream for ${rule.name}`}>
       <div className="row head">
         <h2>Ladder{airport !== undefined && <>: {airports.length > 1
-          ? <select aria-label="Departure airport on the ladder" value={airport} onChange={(e) => onAirport(e.target.value)}>{airports.map(([a, n]) => <option key={a} value={a}>{a} ({n})</option>)}</select>
+          ? <select aria-label="Departure airport on the ladder" value={airport} onChange={(e) => onAirport(e.target.value)}><option value={ALL}>All ({airports.reduce((sum, [, n]) => sum + n, 0)})</option>{airports.map(([a, n]) => <option key={a} value={a}>{a} ({n})</option>)}</select>
           : airport} <span className="count">by wheels-up time</span></>}</h2>
         <label>Next<select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))}>{[45, 60, 90, 120, 180].map((m) => <option key={m} value={m}>{m} minutes</option>)}</select></label>
       </div>
@@ -172,7 +170,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
           {ticks.map((t) => <line key={t} x1="25%" x2="36%" y1={y(t)} y2={y(t)} className="tick" />)}
           {bands.map((b) => (
             <rect
-              key={b.from} x="25%" width="42%" y={y(b.to)} height={Math.max(4, y(b.from) - y(b.to))} className={`opening ${b.tight ? 'tight' : ''}`}
+              key={b.from} x="25%" width="42%" y={y(b.to)} height={Math.max(4, y(b.from) - y(b.to))} className="opening"
               onClick={(e) => { if (active && active.stage !== 'issued') onPlace(active, snap(timeAtY(e.clientY))); }}
             />
           ))}
@@ -182,7 +180,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
           <line x1="0" x2="100%" y1={height - BOTTOM} y2={height - BOTTOM} className="now" />
           {air.map((f, i) => <g key={f.id}><line x1="22.5%" x2="25%" y1={airAt[i]} y2={y(f.wheelsUp)} className="lead" /><line x1="25%" x2="36%" y1={y(f.wheelsUp)} y2={y(f.wheelsUp)} className={`cross ${f.assumed ? 'assumed' : ''}`} /></g>)}
           {ground.map((f, i) => <g key={f.id}><line x1="36%" x2="38.5%" y1={y(f.wheelsUp)} y2={groundAt[i]} className="lead" /><line x1="25%" x2="36%" y1={y(f.wheelsUp)} y2={y(f.wheelsUp)} className="cross dep" /></g>)}
-          {gaps.map((g, i) => <svg key={g.trail.id} x="68%" className="over"><path d={`M0 ${y(g.from) - 2}h6V${y(Math.min(g.to, end)) + 2}h-6M6 ${y(g.at)}L14 ${gapAt[i] ?? 0}`} className={`bracket ${g.spareSec < -5 ? 'bad' : ''}`} /></svg>)}
+          {gaps.map((g, i) => <svg key={g.trail.id} x="68%" className="over"><path d={`M0 ${y(g.from) - 2}h6V${y(Math.min(g.to, end)) + 2}h-6M6 ${y(g.at)}L14 ${gapAt[i] ?? 0}`} className={`bracket ${g.spareSec < -ALERT_SEC ? 'bad' : ''}`} /></svg>)}
           {drag?.moved && active && drag.to !== null && <line x1="20%" x2="100%" y1={y(drag.to)} y2={y(drag.to)} className={`ghost ${fit ? 'ok' : 'bad'}`} />}
         </svg>
         {air.map((f, i) => (
@@ -202,9 +200,9 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
           );
         })}
         {gaps.map((g, i) => (
-          <span key={g.trail.id} className={`gap ${g.spareSec < -5 ? 'bad' : ''}`} style={{ top: (gapAt[i] ?? 0) - PAIR_PX / 2 }}>
+          <span key={g.trail.id} className={`gap ${g.spareSec < -ALERT_SEC ? 'bad' : ''}`} style={{ top: (gapAt[i] ?? 0) - PAIR_PX / 2 }}>
             <b>{g.nm.toFixed(0)} nm</b>, needs {g.needNm.toFixed(0)}{g.nowNm !== null && <small> (now {g.nowNm.toFixed(0)})</small>}<br />
-            <small>{g.spareSec < -5 ? <em>TOO CLOSE by {delay(-g.spareSec)}</em> : roomText(g)}</small>
+            <small>{g.spareSec < -ALERT_SEC ? <em>TOO CLOSE by {delay(-g.spareSec)}</em> : roomText(g)}</small>
           </span>
         ))}
         {drag?.moved && active && drag.to !== null && (
@@ -217,12 +215,12 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
       </div></div>
       <p className="hint legend">
         <span><i className="key opening" />Gap the picked flight fits</span>
-        {tighter[0] && <span><i className="key opening tight" />Fits only with a window of {tighter.map(windowText).join(' or ')}</span>}
       </p>
       <p className="hint">
         {airport === undefined
           ? `No departure is in this flow, so times are those at ${place}.`
-          : `Times on the ladder are wheels-up from ${airport}. A flight in the air is shown at the takeoff that would meet it at ${place}, with its real time over ${place} beside it. Everyone here is flying or released. Drag a released flight to move it.`}
+          : `Times on the ladder are wheels-up${airport === ALL ? ', each from its own airport' : ` from ${airport}`}. A flight in the air is shown at the takeoff that would meet it at ${place}, with its real time over ${place} beside it. Everyone here is flying or released. Drag a released flight to move it.`}
+        {airport === ALL && ` Airports are not the same flying time from ${place}, so a gap may not line up with a flight released from another airport. The green is right for the flight you picked${example ? `, and flights in the air are placed for ${example.departure}` : ''}.`}
         {gone > 0 && airport !== undefined && ` ${gone} in the air ${gone === 1 ? 'is' : 'are'} too far ahead to meet.`}{later > 0 && ` ${later} more after ${utc(end)}.`}
       </p>
     </section>

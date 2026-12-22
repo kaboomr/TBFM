@@ -1,7 +1,7 @@
 import type { FlowMatch, FlowRule } from './flows.ts';
 import { takeoffGap, type Wake } from './gaps.ts';
 import type { Arriving } from './match.ts';
-import { distanceAt, later, nearestOn, placeAt, sharedPath, shortage, slowed, timeAt, type Motion, type SharedPath, type Shortage } from './motion.ts';
+import { distanceAt, later, milesAtFix, nearestOn, placeAt, sharedPath, shortage, slowed, timeAt, type Motion, type SharedPath, type Shortage } from './motion.ts';
 import { ArrivalSide, type ArrivalFit, type Schedule, type ScheduleContext } from './schedule.ts';
 import { allowed, type Forbidden, type Range } from './solve.ts';
 import type { LatLon, Sec } from './types.ts';
@@ -12,6 +12,10 @@ export const RELEASE = {
   leadSec: 60,
   /** After the window ends, wait this long for the feed to show a takeoff before calling it missed. */
   graceSec: 60,
+  /** A release is never called missed sooner than this after its time, however small the window. */
+  missedSec: 120,
+  /** Nor is it called late for a landing time by less than this. */
+  arrivalLateSec: 90,
   /** A path is flown again for a takeoff this much later, because winds change. */
   refreshSec: 600,
   /** An issued flight is offered an earlier time only if it saves this much. */
@@ -108,6 +112,11 @@ export interface FlowContext {
   /** Airports where arrivals are being metered. */
   arrivals: Record<string, { schedule: Schedule; context: ScheduleContext }>;
   now: Sec;
+  /**
+   * A release already issued is reported only once it is short by more than this, because predictions
+   * move a little at every update. For warnings only: no time is ever planned with it. Default 0. Ours.
+   */
+  alertSec?: number;
 }
 
 /** One neighbour in the stream, measured at the place of a rule. */
@@ -248,7 +257,7 @@ export function trackReleases(state: FlowState, flights: FlowFlight[], now: Sec)
       continue;
     }
     if (f.moving) next.movedAt[f.id] ??= now;
-    if (issued && now > issued.at + issued.lateSec + RELEASE.graceSec) {
+    if (issued && now > issued.at + Math.max(issued.lateSec + RELEASE.graceSec, RELEASE.missedSec)) {
       // The slot is free from here on. Nobody else's issued time moves.
       next.missed[f.id] = issued.at;
       next.issued = drop(next.issued, f.id);
@@ -310,7 +319,7 @@ class Planner {
     let path = this.shares.get(key);
     if (!path) {
       const [p, q, pNm, qNm] = swap ? [b, a, bNm, aNm] : [a, b, aNm, bNm];
-      path = sharedPath(p.motion, q.motion, pNm, qNm, rule.pastNm, [p.flight.home, q.flight.home], [p.flight.goal, q.flight.goal]);
+      path = sharedPath(p.motion, q.motion, pNm, qNm, rule.pastNm, [p.flight.goal, q.flight.goal]);
       this.shares.set(key, path);
     }
     return { path, swap };
@@ -321,10 +330,10 @@ class Planner {
     return Math.max(rule.miles, lead.cwt && trail.cwt ? (wake.directlyBehind[lead.cwt]?.[trail.cwt] ?? 0) : wake.unknownNm);
   }
 
-  /** How much later `trail` must be than it is planned, for one rule. `fixOnly` skips the joins. */
-  short(rule: FlowRule, lead: Placed, trail: Placed, leadNm: number, trailNm: number, fixOnly = false): Shortage {
+  /** How much later `trail` must be than it is planned, for one rule. */
+  short(rule: FlowRule, lead: Placed, trail: Placed, leadNm: number, trailNm: number): Shortage {
     const { path, swap } = this.shared(rule, lead, trail, leadNm, trailNm);
-    return shortage(lead.motion, trail.motion, fixOnly ? { ...path, before: path.before.slice(-1) } : path, swap, this.miles(rule, lead.flight, trail.flight));
+    return shortage(lead.motion, trail.motion, path, swap, this.miles(rule, lead.flight, trail.flight));
   }
 
   /**
@@ -426,11 +435,11 @@ function neighbours(planner: Planner, me: Placed, rule: FlowRule, match: FlowMat
     if (!first && (!behind || at < behind.at)) behind = { p, m, at };
   }
   const describe = (other: NonNullable<typeof ahead>, leads: boolean): Neighbour => {
-    const [lead, trail, leadNm, trailNm, leadAt] = leads ? [other.p, me, other.m.nm, match.nm, other.at] : [me, other.p, match.nm, other.m.nm, mine];
+    const [lead, trail, leadNm, trailNm] = leads ? [other.p, me, other.m.nm, match.nm] : [me, other.p, match.nm, other.m.nm];
     const short = planner.short(rule, lead, trail, leadNm, trailNm);
     return {
       id: other.p.flight.id, callsign: nameOf(other.p.flight) ?? '', sec: Math.round(Math.abs(mine - other.at)),
-      nm: trailNm - distanceAt(trail.motion, leadAt), needNm: planner.miles(rule, lead.flight, trail.flight),
+      nm: milesAtFix(lead.motion, trail.motion, leadNm, trailNm), needNm: planner.miles(rule, lead.flight, trail.flight),
       nowNm: inTrail(lead, trail, leadNm, planner.ctx.now), spareSec: Math.floor(-short.sec), spareNm: trailNm - short.nm,
     };
   };
@@ -491,9 +500,7 @@ function closePairs(planner: Planner): TooClose[] {
       for (const trail of list.slice(i + 1)) {
         if (trail.at - lead.at > 1800) break;
         if (!trail.match.streams.some((s) => lead.match.streams.includes(s))) continue;
-        // Two overflights only owe each other the spacing at the place. One we released must also join correctly.
-        const ours = [lead, trail].some((x) => planner.state.issued[x.p.flight.id]);
-        const lose = planner.short(rule, lead.p, trail.p, lead.match.nm, trail.match.nm, !ours).sec;
+        const lose = planner.short(rule, lead.p, trail.p, lead.match.nm, trail.match.nm).sec;
         if (lose <= RELEASE.toleranceSec) continue;
         const togo = trail.at - planner.ctx.now;
         const { slowestAt } = trail.p.flight;
@@ -627,21 +634,22 @@ function recheck(planner: Planner, p: Placed): Outcome {
   const f = p.flight;
   const issued = state.issued[f.id];
   const at = p.takeoff ?? 0;
-  const rules = planner.forbidden(p, at, AIRBORNE, false);
+  const slack = ctx.alertSec ?? 0;
+  const rules = planner.forbidden(p, at, AIRBORNE, false).filter((r) => r.before - r.after > 2 * slack).map((r) => ({ ...r, after: r.after + slack, before: r.before - slack }));
   const safe = allowed([[-Infinity, Infinity]], rules).find(([low, high]) => low <= at && at <= high) ?? null;
   const problems = planner.matchesOf(f).length > 0 ? [] : ['No longer in any active flow. Its route may have changed'];
   if (!safe) {
     for (const r of rules) {
       if (!(r.after < at && at < r.before)) continue;
       const other = nameOf(planner.placed.find((x) => x.flight.id === r.otherId)?.flight) ?? r.otherId ?? '';
-      const [after, before] = [at - r.after, r.before - at];
+      const [after, before] = [at - r.after + slack, r.before - at + slack];
       problems.push(before <= after ? `Too close behind ${other}: ${Math.ceil(before)} s short` : `Too close ahead of ${other}: ${Math.ceil(after)} s short`);
     }
   }
   const arrivals = ctx.arrivals[f.arrival];
   const slot = arrivals?.schedule.slots.find((s) => s.id === f.id);
   const late = f.landing && slot?.stops[0] ? slot.stops[0].eta - slot.stops[0].sta : 0;
-  const lateFor = late > p.window.lateSec + 30 ? `Would be ${Math.round(late)} s late for its arrival time at ${f.arrival}` : null;
+  const lateFor = late > Math.max(p.window.lateSec + 30, RELEASE.arrivalLateSec) ? `Would be ${Math.round(late)} s late for its arrival time at ${f.arrival}` : null;
   if (lateFor) problems.push(lateFor);
   const whole = safe !== null && safe[0] <= at - p.window.earlySec && safe[1] >= at + p.window.lateSec;
   const holds = !safe || lateFor ? 'broken' : whole ? 'yes' : 'tight';
@@ -701,11 +709,8 @@ export function airborneTime(state: FlowState, all: FlowFlight[], ctx: FlowConte
   });
   for (let sec = 0; sec <= RELEASE.mostAirborneSec; sec += 5) {
     const me: Placed = { flight: f, motion: slowed(plain, match.nm, sec), window: AIRBORNE, takeoff: null, fixed: true };
-    const fits = others.every(({ p, m }) => {
-      const only = p.flight.airborne;
-      return planner.short(rule, p, me, m.nm, match.nm, only).sec + p.window.lateSec + rule.extraSec <= 0
-        || planner.short(rule, me, p, match.nm, m.nm, only).sec + p.window.earlySec + rule.extraSec <= 0;
-    });
+    const fits = others.every(({ p, m }) => planner.short(rule, p, me, m.nm, match.nm).sec + p.window.lateSec + rule.extraSec <= 0
+        || planner.short(rule, me, p, match.nm, m.nm).sec + p.window.earlySec + rule.extraSec <= 0);
     if (fits) return Math.ceil(eta + sec);
   }
   return null;

@@ -18,7 +18,7 @@ export function NextRelease({ flows, tracker, now, nameOf }: { flows: Flows; tra
       return (
         <>
           <p className="answer">
-            <strong>{utcSeconds(row.release)}</strong> wheels up, in {delay(row.release - now)}. Window {utcSeconds(row.release - row.window.earlySec)} to {utcSeconds(row.release + row.window.lateSec)}.
+            <strong>{utcSeconds(row.release)}</strong> wheels up, in {delay(row.release - now)}.
           </p>
           <p className="hint">
             {c && `Crosses at ${utcSeconds(c.at)} for ${nameOf(c.rule)}${c.ahead ? `, ${c.ahead.nm.toFixed(0)} nm behind ${c.ahead.callsign}` : ''}${c.behind ? `, ${c.behind.nm.toFixed(0)} nm ahead of ${c.behind.callsign}` : ''}. `}

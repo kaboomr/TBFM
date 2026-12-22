@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  check, checkFlows, emptyFlowState, issue, planReleases, schedule, setControl, sharedPath, speedAt, takeoffGap, timeAt,
+  check, checkFlows, distanceAt, emptyFlowState, issue, planReleases, schedule, setControl, sharedPath, speedAt, takeoffGap, timeAt,
   type FlowContext, type FlowFlight, type FlowPlan, type FlowRule, type FlowState, type Motion, type Sec, type SharedPath,
 } from '../src/index.ts';
 import {
@@ -45,7 +45,7 @@ const texts = (p: FlowPlan, s: Scene): string[] => checkFlows(p, s.state, s.flig
 const shares = new WeakMap<Motion, Map<string, SharedPath>>();
 /**
  * A slow second opinion for one departure at one takeoff time, written out from PROMPT.md:
- * try the time, move the aircraft, and look at every place it shares with every other flight.
+ * try the time, move the aircraft, and look at the place of the flow and what they share past it.
  */
 function legal(me: FlowFlight, at: Sec, others: { f: FlowFlight; motion: Motion; early: number; late: number; takeoff: Sec | null }[], ctx: FlowContext, base: Motion, baseAt: Sec): boolean {
   const mine: Motion = { ...base, time: base.time.map((t) => t + at - baseAt) };
@@ -60,7 +60,7 @@ function legal(me: FlowFlight, at: Sec, others: { f: FlowFlight; motion: Motion;
       // Which places are shared does not depend on the time, so find them once.
       const known = shares.get(motion) ?? new Map<string, SharedPath>();
       shares.set(motion, known);
-      const shared = known.get(me.id + x.id) ?? sharedPath(mine, motion, a.nm, b.nm, x.pastNm, [me.home, f.home], [me.goal, f.goal]);
+      const shared = known.get(me.id + x.id) ?? sharedPath(mine, motion, a.nm, b.nm, x.pastNm, [me.goal, f.goal]);
       known.set(me.id + x.id, shared);
       const inOrder = (leads: boolean): boolean => {
         const [L, T, i, j] = leads ? [mine, motion, 0, 1] as const : [motion, mine, 1, 0] as const;
@@ -68,10 +68,11 @@ function legal(me: FlowFlight, at: Sec, others: { f: FlowFlight; motion: Motion;
         const wake = lead.cwt && trail.cwt ? (WAKE.directlyBehind[lead.cwt]?.[trail.cwt] ?? 0) : WAKE.unknownNm;
         const miles = Math.max(x.miles, wake);
         const spare = x.extraSec + (leads ? ctx.window.lateSec + early : late + ctx.window.earlySec);
-        const fix = shared.before.at(-1) ?? [0, 0];
+        const { fix } = shared;
         const need = (p: readonly [number, number]): number => (3600 * miles) / Math.min(speedAt(L, p[i]), speedAt(T, p[j]));
         const gap = (p: readonly [number, number]): number => timeAt(T, p[j]) - timeAt(L, p[i]) - spare;
-        return shared.before.every((p) => gap(p) >= need(p) - 1e-6 && timeAt(T, p[j] - miles) - spare >= timeAt(L, p[i]) - 1e-6 && (p[i] + miles > fix[i] || timeAt(T, p[j]) - spare >= timeAt(L, p[i] + miles) - 1e-6))
+        const back = fix[j] >= miles ? timeAt(T, fix[j] - miles) - spare >= timeAt(L, fix[i]) - 1e-6 : timeAt(T, fix[j]) - spare >= timeAt(L, fix[i] + miles) - 1e-6;
+        return gap(fix) >= need(fix) - 1e-6 && back
           && shared.after.every((p) => gap(p) >= need(fix) - 1e-6);
       };
       return inOrder(true) || inOrder(false);
@@ -82,8 +83,8 @@ function legal(me: FlowFlight, at: Sec, others: { f: FlowFlight; motion: Motion;
 const CLT = { over: OVER, departures: DEPARTURES, rules: [rule({ place: { kind: 'fix', fix: 'CNTLR' }, centers: ['ZTL'] })] };
 
 describe('random flows on real routes', () => {
-  test(`${FLOWS} plans pass the final check, joins included, with every flight in them`, () => {
-    let joined = 0;
+  test(`${FLOWS} plans pass the final check, with the miles at the place and every flight in them`, () => {
+    let closer = 0;
     for (let seed = 1; seed <= FLOWS; seed++) {
       const r = random(seed);
       const place = { kind: 'fix' as const, fix: pick(r, ['CNTLR', 'KUPPP', 'JONZE']) };
@@ -94,12 +95,21 @@ describe('random flows on real routes', () => {
       expect(texts(plan, s), `seed ${seed}`).toEqual([]);
       expect(plan.departures.length + plan.airborne.length, `seed ${seed}`).toBe(s.flights.filter((f) => f.matches.length > 0).length);
       for (const d of plan.departures) {
-        const [c] = d.crossings;
-        if (c && [c.ahead, c.behind].some((n) => n && n.spareNm > 5 && n.spareSec < 60)) joined++;
+        for (const c of d.crossings) {
+          const n = c.ahead;
+          // Pairs that a release decides have the miles at the place, however close they are before it.
+          if (n) expect(n.nm, `seed ${seed} ${d.id}`).toBeGreaterThan(n.needNm - 0.2);
+          const [me, lead] = [s.flights.find((f) => f.id === d.id), s.flights.find((f) => f.id === n?.id)];
+          const [a, b] = [me?.matches.find((m) => m.rule === c.rule), lead?.matches.find((m) => m.rule === c.rule)];
+          if (!n || !me || !a || !b || !lead?.airborne || a.nm < 60 || b.nm < 60) continue;
+          const [mine, theirs] = [me.path(d.release ?? 0), lead.path(s.ctx.now)];
+          const then = timeAt(theirs, b.nm - 40);
+          if ((mine.time[0] ?? 0) < then && b.nm - 40 > 0 && a.nm - 40 - distanceAt(mine, then) < n.needNm - 1) closer++;
+        }
       }
     }
-    // The joins must really be deciding some of these, or this tests nothing.
-    expect(joined).toBeGreaterThan(FLOWS / 5);
+    // Some must really be closer on the way there, or this tests nothing.
+    expect(closer).toBeGreaterThan(0);
   }, 120_000);
 
   test('each release is the earliest legal one, compared with trying every second', () => {

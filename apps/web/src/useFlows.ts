@@ -5,7 +5,7 @@ import {
 } from '@tbfm/engine';
 import defaults from '../../../config/flows/defaults.json';
 import wake from '../../../config/wake.json';
-import { utcSeconds, windowText } from './format.ts';
+import { utcSeconds } from './format.ts';
 import { PERFORMANCE } from './useEtas.ts';
 import type { Kept, LogEntry, Reserved } from './useMetering.ts';
 import type { NavState } from './useNav.ts';
@@ -18,7 +18,12 @@ export interface Preset extends FlowRule {
   owner: string;
 }
 
-export const WINDOWS = defaults.windows.options;
+/** No cushion: spacing is planned as if everyone takes off exactly on time. Early and late takeoffs are for the controller. */
+export const EXACT: Window = { earlySec: defaults.windowSec.value, lateSec: defaults.windowSec.value };
+/** Every departure airport at once, on the ladder. */
+export const ALL = 'ALL';
+/** An issued release is flagged once it is short by more than this. */
+export const ALERT_SEC = defaults.alertSec.value;
 const KEY = 'tbfm-flows';
 /** Releases saved longer ago than this are thrown away. Rules and settings are kept. Ours, as for arrivals. */
 const KEEP_SEC = 5 * 60;
@@ -33,7 +38,6 @@ interface Saved {
   rules: Preset[];
   /** The center whose flows are listed. */
   center: string;
-  window: Window;
   taxiMin: Record<string, number>;
   /** Airports whose arrival metering a flow must also meet. */
   metered: string[];
@@ -51,13 +55,13 @@ interface State extends Saved {
 
 type Action =
   | { type: 'update'; flights: FlowFlight[]; now: number }
-  | { type: 'set'; change: Partial<Pick<Saved, 'rules' | 'window' | 'taxiMin' | 'metered' | 'center'>>; text: string }
+  | { type: 'set'; change: Partial<Pick<Saved, 'rules' | 'taxiMin' | 'metered' | 'center'>>; text: string }
   | { type: 'choose'; key: string; choice: FlowChoice | null; text: string }
   | { type: 'flow'; flow: FlowState; text: string; landing?: { id: string; at: number; runway: string; release: number } };
 
 function start(): State {
   const fresh: State = {
-    at: 0, window: WINDOWS[defaults.windows.start] ?? { earlySec: 60, lateSec: 60 }, taxiMin: { default: defaults.taxiMin.value }, metered: [], choices: {}, flow: emptyFlowState(), landings: {}, log: [], center: 'ZTL',
+    at: 0, taxiMin: { default: defaults.taxiMin.value }, metered: [], choices: {}, flow: emptyFlowState(), landings: {}, log: [], center: 'ZTL',
     rules: Object.entries(FILES).flatMap(([path, file]) => {
       const owner = /(Z[A-Z]{2})\.json$/.exec(path)?.[1] ?? 'ZTL';
       return file.rules.map((r, i) => ({ ...blankRule(owner === 'ZTL' ? `example-${i + 1}` : `example-${owner}-${i + 1}`, owner), ...r }));
@@ -67,7 +71,9 @@ function start(): State {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Saved & { version: number; at: number }) | null;
     if (saved?.version !== 1) return fresh;
     const recent = Date.now() / 1000 - saved.at < KEEP_SEC;
-    return { ...fresh, rules: saved.rules.map((r) => ({ ...blankRule(r.id), ...r })), center: saved.center ?? 'ZTL', window: saved.window, taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow: saved.flow, choices: saved.choices ?? {}, landings: saved.landings, log: saved.log }) };
+    // Older versions kept a release window and extra seconds.
+    const flow = { ...saved.flow, issued: Object.fromEntries(Object.entries(saved.flow.issued).map(([id, r]) => [id, { ...r, ...EXACT }])) };
+    return { ...fresh, rules: saved.rules.map((r) => ({ ...blankRule(r.id), ...r, extraSec: defaults.extraSec.value })), center: saved.center ?? 'ZTL', taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow, choices: saved.choices ?? {}, landings: saved.landings, log: saved.log }) };
   } catch {
     return fresh;
   }
@@ -116,23 +122,20 @@ export interface Flows extends Saved {
   preview: (rule: FlowRule) => { traffic: FlowTraffic; problems: string[] } | null;
   setRules: (rules: Preset[], text: string) => void;
   setCenter: (center: string) => void;
-  setWindow: (window: Window, text: string) => void;
   setTaxi: (taxiMin: Record<string, number>, text: string) => void;
   setMetered: (metered: string[], text: string) => void;
   /** Count an unclear flight, leave it out, or (null) go back to the usual treatment. */
   choose: (flight: Unclear, choice: FlowChoice | null) => void;
   control: (row: { id: string; callsign: string }, change: { [K in keyof ReleaseControl]?: ReleaseControl[K] | undefined }, text: string) => void;
-  /** What giving a departure a wheels-up time would do, with the widest window that fits. Changes nothing. */
-  tryMove: (id: string, wheelsUp: number) => (MoveTrial & { window: Window }) | null;
+  /** What giving a departure a wheels-up time would do. Changes nothing. */
+  tryMove: (id: string, wheelsUp: number) => MoveTrial | null;
   /** Only flights in the air and released ones. */
   ladder: FlowPlan | null;
-  /** Smaller windows, widest first, for a gap that the usual one does not fit. */
-  tighter: Window[];
-  /** Every wheels-up time a flight could be given, for the usual window and then each tighter one. */
-  fitsFor: (id: string) => Fit[];
+  /** Every wheels-up time a flight could be given. */
+  fitFor: (id: string) => Fit | null;
   /** When to stop and resume departures from one airport, and who goes in each gap. */
   stopAndGo: (rule: string, airport: string) => StopAndGo | null;
-  give: (row: DepartureRow, at: number, window?: Window) => void;
+  give: (row: DepartureRow, at: number) => void;
   cancel: (row: DepartureRow) => void;
   /** Undo a move: the release exactly as it was, with any landing time it held. */
   putBack: (id: string, was: Given) => void;
@@ -147,7 +150,7 @@ export const useFlowStore = (): FlowStore => useReducer(reduce, undefined, start
 
 /** Flow rules and releases. Runs whichever page is open, so that a release is never left unwatched. */
 export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { nav, winds }: NavState, kept: Record<string, Kept>, airports: AirportConfig[]): Flows {
-  const { rules, flow, window, taxiMin, metered, landings, choices } = state;
+  const { rules, flow, taxiMin, metered, landings, choices } = state;
   const now = tracker.publishedAt;
   const settled = useMemo(() => directionsKnown(tracker), [tracker]);
   const ready = nav !== null && now > 0 && settled;
@@ -184,30 +187,19 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
   }, [traffic, now, dispatch]);
 
   const context = useMemo((): FlowContext => ({
-    rules: active, wake: wake as unknown as Wake, window, taxiMin, now,
+    rules: active, wake: wake as unknown as Wake, window: EXACT, alertSec: ALERT_SEC, taxiMin, now,
     arrivals: Object.fromEntries(metered.flatMap((icao) => {
       const m = kept[icao]?.metering;
       return m && m.schedule.at > 0 ? [[icao, { schedule: m.schedule, context: m.context }]] : [];
     })),
-  }), [active, window, taxiMin, now, metered, kept]);
+  }), [active, taxiMin, now, metered, kept]);
   const plan = useMemo(() => (ready && traffic ? planReleases(flow, traffic.flights, context) : null), [ready, traffic, flow, context]);
   const problems = useMemo(() => (plan && traffic ? checkFlows(plan, flow, traffic.flights, context) : []), [plan, traffic, flow, context]);
 
   const line = useMemo(() => (plan && traffic && plan.departures.some((d) => d.stage === 'notReady') ? lineUp(flow, traffic.flights, context) : plan), [plan, traffic, flow, context]);
   const ladder = useMemo(() => (plan && traffic ? planReleases(flow, traffic.flights.filter((f) => f.airborne || flow.issued[f.id]), context) : null), [plan, traffic, flow, context]);
-  const tighter = useMemo(() => WINDOWS.map(({ earlySec, lateSec }) => ({ earlySec, lateSec })).filter((w) => w.earlySec <= window.earlySec && w.lateSec <= window.lateSec && w.earlySec + w.lateSec < window.earlySec + window.lateSec)
-    .sort((a, b) => b.earlySec + b.lateSec - a.earlySec - a.lateSec), [window]);
-  const fits = useCallback((id: string) => (ready && traffic ? fitsFor(flow, traffic.flights, context, id, [window, ...tighter]) : []), [ready, traffic, flow, context, window, tighter]);
-  const move = useCallback((id: string, wheelsUp: number) => {
-    if (!ready || !traffic) return null;
-    const usual = { ...tryMove(flow, traffic.flights, context, id, wheelsUp, true), window };
-    if (usual.exact) return usual;
-    for (const w of tighter) {
-      const trial = tryMove(flow, traffic.flights, { ...context, window: w }, id, wheelsUp, true);
-      if (trial.exact) return { ...trial, window: w };
-    }
-    return usual;
-  }, [ready, traffic, flow, context, window, tighter]);
+  const fit = useCallback((id: string) => (ready && traffic ? (fitsFor(flow, traffic.flights, context, id, [EXACT])[0] ?? null) : null), [ready, traffic, flow, context]);
+  const move = useCallback((id: string, wheelsUp: number) => (ready && traffic ? tryMove(flow, traffic.flights, context, id, wheelsUp, true) : null), [ready, traffic, flow, context]);
   const stops = useCallback((rule: string, airport: string) => (line && traffic ? stopAndGo(flow, traffic.flights, context, rule, airport, line) : null), [line, traffic, flow, context]);
 
   useEffect(() => {
@@ -240,8 +232,7 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
     },
     setRules: (next, text) => dispatch({ type: 'set', change: { rules: next }, text }),
     setCenter: (next) => dispatch({ type: 'set', change: { center: next }, text: `Showing the flows of ${next}` }),
-    tryMove: move, stopAndGo: stops, ladder, tighter, fitsFor: fits,
-    setWindow: (next, text) => dispatch({ type: 'set', change: { window: next }, text }),
+    tryMove: move, stopAndGo: stops, ladder, fitFor: fit,
     setTaxi: (next, text) => dispatch({ type: 'set', change: { taxiMin: next }, text }),
     setMetered: (next, text) => dispatch({ type: 'set', change: { metered: next }, text }),
     choose: (u, choice) => {
@@ -249,10 +240,10 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
       dispatch({ type: 'choose', key: choiceKey(u.rule, u.id), choice, text: `${u.callsign} ${choice === 'include' ? 'included in' : choice === 'exclude' ? 'left out of' : 'no longer decided for'} ${flow}` });
     },
     control: (row, change, text) => dispatch({ type: 'flow', flow: setRelease(flow, row.id, change), text: `${row.callsign} ${text}` }),
-    give: (row, at, own = window) => {
+    give: (row, at) => {
       const held = at === row.offer ? row.offerLanding : row.landing;
       const landing = held ? { landing: { id: row.id, release: at, ...held } } : {};
-      dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, own, now), text: `${row.callsign} released at ${utcSeconds(at)}, window ${windowText(own)}`, ...landing });
+      dispatch({ type: 'flow', flow: issue(cancelRelease(flow, row.id), row, at, EXACT, now), text: `${row.callsign} released at ${utcSeconds(at)}`, ...landing });
     },
     cancel: (row) => dispatch({ type: 'flow', flow: cancelRelease(flow, row.id), text: `${row.callsign} release cancelled` }),
     putBack: (id, { issued, landing }) => dispatch({

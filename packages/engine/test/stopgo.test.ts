@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { checkFlows, emptyFlowState, fitsFor, gapBands, issue, ladderAt, planReleases, setRelease, stopAndGo, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
+import { checkFlows, emptyFlowState, fitsFor, issue, ladderAt, planReleases, setRelease, stopAndGo, trackReleases, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
 import { flowContext, real, rule, T0, toy, WEST } from '../../../tools/sim/flows.ts';
 
 const window = { earlySec: 60, lateSec: 60 };
@@ -186,6 +186,14 @@ describe('the ladder by wheels-up time', () => {
     expect(flights).toMatchObject([{ id: 'E', own: false }]);
     expect(flights[0]?.wheelsUp).toBeCloseTo(T0 + 1500, 6);
   });
+  test('a ladder for all airports has each release at its own takeoff time', () => {
+    const near: FlowFlight = { ...far, path: (at) => { const m = dep.path(at); return { ...m, time: m.time.map((t, i) => (i === 0 ? t : t - 600)) }; } };
+    const two = issue(issue(emptyFlowState(), row, T0 + 1200, window, T0), { ...row, id: 'E', callsign: 'E' }, T0 + 1500, window, T0);
+    const { flights, pairs } = ladderAt(planReleases(two, [dep, near], ctx), rule(), window, null, travel);
+    expect(flights.map((f) => [f.id, f.own, f.wheelsUp - T0])).toEqual([['D', true, 1200], ['E', true, 1500]]);
+    // E takes off later but crosses first, so it is the one ahead.
+    expect(pairs).toMatchObject([{ lead: { id: 'E' }, trail: { id: 'D' }, from: T0 + 1200, to: T0 + 1500 }]);
+  });
   test('pairs run between the same two places on the ladder', () => {
     const state = issue(emptyFlowState(), row, T0 + 1200, window, T0);
     const { pairs } = ladderAt(planReleases(state, [dep, over], ctx), rule(), window, 'KWWW', travel);
@@ -195,19 +203,49 @@ describe('the ladder by wheels-up time', () => {
   });
 });
 
-describe('the gaps drawn on the ladder', () => {
-  const faa = { earlySec: 120, lateSec: 60 };
-  const half = { earlySec: 30, lateSec: 30 };
-  const beside = {};
-  test('all of it is for the usual window if nothing is in the way, however many smaller ones there are', () => {
-    const f = toy({ id: 'D', from: WEST });
-    const fits = fitsFor(emptyFlowState(), [f], flowContext([rule()], T0, { window: faa }), 'D', [faa, window, half]);
-    expect(gapBands(fits)).toEqual([{ window: faa, tight: false, from: T0 + 60, to: Infinity }]);
+describe('no cushion: exactly the miles set', () => {
+  const exact = { earlySec: 0, lateSec: 0 };
+  const ctx = (now = T0): ReturnType<typeof flowContext> => ({ ...flowContext([rule()], now, { window: exact }), alertSec: 20 });
+  const [a, b] = [toy({ id: 'A', from: WEST }), toy({ id: 'B', from: WEST })];
+  const travel = a.path(0).time[a.path(0).names.indexOf('FIX')] ?? 0;
+  const give = (state: FlowState, f: FlowFlight, all: FlowFlight[], at: number): FlowState => {
+    const row = planReleases(state, all, ctx()).departures.find((d) => d.id === f.id);
+    if (!row) throw new Error('no row');
+    return issue(state, row, at, exact, T0);
+  };
+  test('20 miles at 450 kt is 160 s and no more, before and after', () => {
+    const state = give(emptyFlowState(), a, [a, b], T0 + 900);
+    const ranges = fitsFor(state, [a, b], ctx(), 'B', [exact])[0]?.ranges;
+    // Rounded to whole seconds, on the safe side.
+    expect(Math.abs((ranges?.[0]?.[1] ?? 0) - (T0 + 740))).toBeLessThanOrEqual(1);
+    expect(Math.abs((ranges?.[1]?.[0] ?? 0) - (T0 + 1060))).toBeLessThanOrEqual(1);
+    const both = give(state, b, [a, b], ranges?.[1]?.[0] ?? 0);
+    const plan = planReleases(both, [a, b], ctx());
+    const pair = ladderAt(plan, rule(), exact, 'KWWW', travel).pairs[0];
+    expect(pair?.nm).toBeGreaterThanOrEqual(20);
+    expect(pair?.nm).toBeLessThan(20.2);
+    expect(plan.departures.map((d) => d.holds)).toEqual(['yes', 'yes']);
+    expect(checkFlows(plan, both, [a, b], ctx())).toEqual([]);
   });
-  test('smaller windows only get the edges, and none overlap', () => {
-    const bands = gapBands([{ window: faa, ranges: [[300, 400]], beside }, { window, ranges: [[250, 420]], beside }, { window: half, ranges: [[200, 450], [600, 610]], beside }]);
-    expect(bands.map((b) => [b.from, b.to, b.tight, b.window.earlySec])).toEqual([
-      [200, 250, true, 30], [250, 300, true, 60], [300, 400, false, 120], [400, 420, true, 60], [420, 450, true, 30], [600, 610, true, 30],
-    ]);
+  test('a release is flagged once it is over 20 s short, and is still planned with nothing extra', () => {
+    const meet = 5400;
+    const over = (shift: number): FlowFlight => toy({ id: 'O', crosses: meet + shift });
+    const at = T0 + meet - travel + 160;
+    const state = give(emptyFlowState(), a, [a, over(0)], at);
+    const seen = (shift: number): [string | undefined, number] => {
+      const plan = planReleases(state, [a, over(shift)], ctx());
+      return [plan.departures[0]?.holds, checkFlows(plan, state, [a, over(shift)], ctx()).length];
+    };
+    expect(seen(0)).toEqual(['yes', 0]);
+    expect(seen(15)).toEqual(['yes', 0]);
+    expect(seen(30)[0]).toBe('broken');
+    expect(seen(30)[1]).toBeGreaterThan(0);
+    expect(planReleases(state, [a, over(30)], ctx()).departures[0]?.problems[0]).toMatch(/Too close behind O: (29|30|31) s short/);
+    expect(fitsFor(state, [a, over(15)], ctx(), 'A', [exact])[0]?.ranges.some(([low, high]) => low <= at && at <= high)).toBe(false);
+  });
+  test('a late pilot keeps the slot for 2 minutes after the release', () => {
+    const state = give(emptyFlowState(), a, [a], T0 + 300);
+    expect(trackReleases(state, [a], T0 + 420).issued.A).toBeDefined();
+    expect(trackReleases(state, [a], T0 + 421).missed.A).toBe(T0 + 300);
   });
 });

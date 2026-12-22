@@ -218,7 +218,7 @@ along the whole route that two flights share, not only at the flow fix. See [flo
 | Final check | `check.ts` | Shares no code with the scheduler |
 | ETA smoothing | `smooth.ts` | An update moves an ETA by 30% of the change. A jump over 60 s must last two updates |
 
-The app gives no time to a flight more than 3 hours out. The scheduler never plans one
+The app gives no time to a flight more than 3 hours out. For arrivals, the scheduler never plans one
 flight to pass another on a leg they share, or at a fix, unless a controller asks.
 
 ## 6. Spacing formulas
@@ -230,8 +230,8 @@ flight to pass another on a leg they share, or at a fix, unless a controller ask
 
 This assumes constant speeds, which is wrong for a departure still climbing at the
 fix. So the checker also flies both predicted profiles past the fix and measures
-the smallest distance between them. Before the fix, each flight's own predicted speeds are used at every
-point of the shared route ([flows.md](flows.md)).
+the smallest distance between them. For a flow, nothing before the fix is checked: flights may be closer on
+the way to it ([flows.md](flows.md)).
 
 **Runway** (seconds between landings):
 
@@ -260,6 +260,8 @@ a super (A388) it rises to the wake distance in para 5-5-4, up to 8 nm.
   it. That is shown, and only unfrozen flights move.
 
 ## 7. Buffers and the release window
+
+**No longer used for flows.** The user decided on no cushion on 22 December 2026. The engine can still do this, and the numbers stay as a record.
 
 A flight that is early eats into the gap ahead; one that is late, the gap behind. So
 the buffer depends on **both** flights in the pair:
@@ -461,7 +463,7 @@ Made on 22 December 2026:
 | Topic | Decision |
 |---|---|
 | N_pc and TP Fig. 3e | See "Please check" in [equations.md](equations.md) |
-| Release window | ±1 minute, **provisional**. The controller can change it. Milestone 5 was to choose from measured errors. There are too few recordings, so it stays provisional |
+| Release window | **None.** Flows are spaced at exactly the miles set. Early and late takeoffs are for the controller |
 | Shared schedule | Plan on Cloudflare (option A). Create nothing yet; prototype its usage first |
 | GitHub Pages | On |
 | Meter fixes | Approved, including those moved to the joins, such as SEEVR. Editable in the airport files |
@@ -506,7 +508,7 @@ Decided for milestone 5:
 | Missed slots | The slot is freed, and the flight is offered the next one |
 | Flights that cannot be delayed | Placed first |
 | Small changes | No "ignore 2 minutes or less" rule. An issued release is kept only while spacing holds, and a warning shows when it does not |
-| Where spacing holds | Everywhere the routes are shared, joins included |
+| Where spacing holds | At the flow's place, and for 50 nm past it. Before it, flights may be closer. Replaces "everywhere the routes are shared, joins included". Decided by the user, 22 December 2026 |
 
 Chosen while building milestone 5, without asking. Say if you want any changed:
 
@@ -515,10 +517,11 @@ Chosen while building milestone 5, without asking. Say if you want any changed:
 | Flights that are not ready see the next free time but hold nothing | Parked flights with nobody ready would block the flow |
 | Spacing also holds 50 nm past the flow's place | A faster flight behind would close up. PROMPT.md asks for it. The distance is ours |
 | No miles in trail within 40 nm of either airport | Approach control spaces traffic there |
-| 20 s extra between flights in a flow | The same provisional value as for arrivals |
+| No extra seconds between flights in a flow | Decided by the user. Arrivals keep their own 20 s |
 | Takeoffs from one airport count as one runway until you enter it | The feed does not show the runway. Safe, but costs time |
 | 60 s between takeoffs with no wake rule, and 180 s behind an unknown type | Ours. The other takeoff times are FAA, JO 7110.65BB para 3-9-6 |
-| A release counts as missed 1 minute after its window | The feed updates every 15 s, so a takeoff shows late |
+| A release counts as missed 2 minutes after its time | The feed updates every 15 s, so a takeoff shows late |
+| An issued release is flagged once it is over 20 s short | Predictions move a little at every update. Never used for planning |
 | A flight that seems to skip a filed fix is listed as unclear | It must not disappear from a flow because of our guess |
 | No times until flights have been seen twice | Before that, a full stream can look empty |
 
@@ -542,7 +545,7 @@ Chosen while building milestone 6, without asking. Say if you want any changed:
 | Releasing or moving a flight on the ladder happens at once if the time fits, with an Undo for 30 s. Only a time that does not fit asks | Asked for by the user. The message still says to give the pilot the new time |
 | The ladder runs on wheels-up time from one airport, not time over the place | Corrected by the user: a call for release is about when the wheels leave the ground |
 | Only flying and released flights are on the ladder | Asked for by the user. Slots that are only held can still move |
-| Where a gap is too small for the usual window, 30 s each way is offered for that flight only | The usual window stays as it is. The controller sees and chooses it |
+| "All" on the ladder shows each departure at its own takeoff time | Asked for by the user. Lining flights up by the place would show times that are not releases |
 | The first load bar is only what is left of the quarter hour | Flights that have landed are gone from the data |
 | No map service | Free, works offline, and tells nobody what you look at |
 | Traffic is read every 16.5 s, not 15 s | VATSIM's servers keep each copy for 15 s, so asking every 15 s often got the same copy twice |

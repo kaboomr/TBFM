@@ -186,9 +186,7 @@ svg text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .cross.dep { stroke: #e76624; }
 .cross.assumed, .cross.open { stroke-dasharray: 4 3; }
 .opening { fill: #0aac2333; stroke: #0aac23; cursor: copy; }
-.opening.tight { fill: #f0c35a22; stroke: var(--warn); stroke-dasharray: 4 3; }
 .key.opening { background: #0aac2333; border: 1px solid #0aac23; }
-.key.opening.tight { background: #f0c35a22; border: 1px dashed var(--warn); }
 .ghost { stroke-width: 2; stroke: var(--bad); stroke-dasharray: 6 4; }
 .ghost.ok { stroke: #0aac23; stroke-dasharray: none; }
 .tip { position: absolute; right: 8px; background: var(--bg); border: 1px solid var(--bad); border-radius: 4px; padding: 1px 8px; font-size: 0.875rem; pointer-events: none; }

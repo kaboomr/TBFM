@@ -18,15 +18,17 @@ interface Props {
   /** Each airport with departures in this flow, and how many. */
   airports: [icao: string, count: number][];
   onAirport: (icao: string) => void;
+  /** One of several shown together, so the airport is not chosen here. */
+  fixed: boolean;
 }
 
 /** When to stop and resume departures from one airport for one flow, and who goes in each gap. All times are wheels-up. */
 export function StopGo(props: Props) {
-  const { rule, airport, airports, onAirport } = props;
+  const { rule, airport, airports, onAirport, fixed } = props;
   return (
     <section className="stopgo" aria-label={`Stop and go for ${airport}`}>
       <div className="row head">
-        <h2>Stop and go: {airports.length > 1
+        <h2>Stop and go: {airports.length > 1 && !fixed
           ? <select aria-label="Departure airport" value={airport} onChange={(e) => onAirport(e.target.value)}>{airports.map(([a, n]) => <option key={a} value={a}>{a} ({n})</option>)}</select>
           : airport} <span className="count">{rule.name}</span></h2>
       </div>
@@ -83,7 +85,7 @@ function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
                   <td className="when">{p.from === now ? 'now' : utcSeconds(p.from)} {p.to === Infinity ? 'on' : `to ${utcSeconds(p.to)}`}</td>
                   <td>
                     {!p.go && <span>For {p.why}. {list.length > 0 && 'These still fit: '}</span>}
-                    {p.go && list.length === 0 && <span className="hint">{last > p.to ? 'Too short for another departure.' : 'Nobody left to go.'}</span>}
+                    {p.go && list.length === 0 && <span className="hint">{last > p.to ? 'Nobody placed here.' : 'Nobody left to go.'}</span>}
                     {p.go && list.length > 0 && <span className="howMany">{list.length} {list.length === 1 ? 'departure' : 'departures'}{p.to === Infinity && list.length > 1 ? `, last at ${utcSeconds(last)}` : ''}</span>}
                     {list.length > 0 && <span className="chips">{(all ? list : list.slice(0, FIRST)).map(chip)}{list.length > FIRST && <button type="button" className="open" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Show fewer' : `and ${list.length - FIRST} more`}</button>}</span>}
                   </td>
@@ -94,7 +96,7 @@ function Periods({ flows, rule, now, chosen, onChoose, airport }: Props) {
       </table>
       <p className="hint">
         Wheels-up times. {plan.line.some((d) => d.stage === 'notReady') && 'Times not marked “released” are only suggestions, as if everyone waiting were ready after taxi. '}
-        Stops include the release window and extra spacing, and suit every type waiting.
+        Stops suit every type waiting.
       </p>
     </>
   );
