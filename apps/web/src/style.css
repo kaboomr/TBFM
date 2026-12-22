@@ -22,7 +22,7 @@ a { color: var(--accent); }
 header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px 32px; padding: 20px 0 16px; }
 h1 { font-size: 1.75rem; line-height: 1.2; }
 header p { color: var(--muted); }
-dl { display: flex; gap: 32px; }
+dl { display: flex; flex-wrap: wrap; gap: 12px 32px; }
 dt { color: var(--muted); font-size: 0.875rem; }
 dd { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 dl .bad dd { color: var(--bad); font-weight: 700; }
@@ -60,6 +60,25 @@ td.notes { white-space: normal; min-width: 260px; }
 .details table { width: auto; }
 .details th { padding: 6px 12px; color: var(--muted); font-size: 0.875rem; }
 .details td.num { padding-right: 12px; }
+
+select, input, button { font: inherit; color: var(--text); }
+select, input, .row button, .banner button, .controls button { background: var(--bg); border: 1px solid var(--muted); border-radius: 4px; padding: 6px 10px; min-height: 36px; }
+.row button, .banner button, .controls button { cursor: pointer; background: #26313b; }
+.row button:hover, .banner button:hover, .controls button:hover { border-color: var(--accent); }
+h1 select { font: inherit; padding: 0 6px; }
+.row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; margin: 10px 0; }
+label { display: grid; gap: 4px; color: var(--muted); font-size: 0.875rem; }
+label > * { font-size: 1rem; }
+.controls { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 4px 16px 12px; margin: 0 0 12px; }
+.controls input { width: 7.5rem; }
+.controls summary, .log summary { cursor: pointer; padding: 4px 0; }
+.hint { color: var(--muted); font-size: 0.875rem; max-width: 100ch; margin-bottom: 6px; }
+.hint b { color: var(--warn); }
+.banner ul { margin: 4px 0 8px; padding-left: 20px; }
+.plain th { padding: 8px 10px; color: var(--muted); font-size: 0.875rem; white-space: normal; }
+tr.broken td { background: #331d1b; }
+.log { margin-top: 24px; }
+.log ul { padding-left: 20px; }
 
 footer { margin-top: 32px; padding: 16px 0 32px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.875rem; }
 @media (max-width: 600px) { #root { padding: 0 12px; } }

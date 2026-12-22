@@ -18,7 +18,8 @@
     "check": "npm run typecheck && npm run lint && npm test && npm run equations",
     "equations": "node docs/checks/equations.mjs",
     "record": "node tools/recorder/record.ts",
-    "replay": "node tools/recorder/replay.ts"
+    "replay": "node tools/recorder/replay.ts",
+    "simulate": "node tools/sim/run.ts"
   },
   "devDependencies": {
     "@types/node": "^22.20.8",

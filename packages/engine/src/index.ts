@@ -16,3 +16,4 @@ export * from './gaps.ts';
 export * from './solve.ts';
 export * from './schedule.ts';
 export * from './check.ts';
+export * from './smooth.ts';

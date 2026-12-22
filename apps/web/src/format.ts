@@ -12,3 +12,18 @@ export function timeToGo(seconds: number): string {
 }
 
 export const thousands = (n: number): string => Math.round(n).toLocaleString('en-US');
+
+/** Seconds as minutes and seconds, with a minus sign for a flight that is ahead of its time. */
+export function delay(seconds: number): string {
+  const s = Math.round(Math.abs(seconds));
+  return `${seconds < -0.5 ? '-' : ''}${Math.floor(s / 60)}:${two(s % 60)}`;
+}
+
+/** The next time a UTC clock shows HHMM or HHMMSS. Null if it is not a time. A time up to an hour ago means that one. */
+export function nextTime(text: string, now: Sec): Sec | null {
+  const m = /^([01]\d|2[0-3])([0-5]\d)([0-5]\d)?$/.exec(text.trim());
+  if (!m) return null;
+  const midnight = Math.floor(now / 86400) * 86400;
+  const t = midnight + Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0);
+  return t < now - 3600 ? t + 86400 : t > now + 82800 ? t - 86400 : t;
+}

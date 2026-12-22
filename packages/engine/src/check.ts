@@ -96,19 +96,22 @@ function crossings(s: Schedule, ctx: CheckContext): Map<string, Over[]> {
 function spacing(map: Map<string, Over[]>, when: 'planned' | 'live', toleranceSec: number, ctx: CheckContext): Problem[] {
   const out: Problem[] = [];
   for (const [point, list] of map) {
-    // A flight already past is judged by its real time or its planned one, whichever is kinder:
-    // later flights were placed behind one or the other. The live check always uses the real one.
-    const time = (o: Over): Sec => (when === 'planned' && o.done ? Math.min(o.planned, o.live) : o[when]);
-    const sorted = list.toSorted((a, b) => time(a) - time(b) || (a.id < b.id ? -1 : 1));
+    const sorted = list.toSorted((a, b) => a[when] - b[when] || (a.id < b.id ? -1 : 1));
     for (let i = 0; i < sorted.length; i++) {
       // Every later flight, not just the next: a small one can be two places behind a heavy.
       for (let j = i + 1; j < sorted.length; j++) {
         const [a, b] = [sorted[i], sorted[j]];
         if (!a || !b || (a.done && b.done)) continue;
-        const have = time(b) - time(a);
+        const have = b[when] - a[when];
         if (have > 600) break; // more than any gap can be
         const need = neededSec(point, a, b, when === 'live' ? 'liveSpeed' : 'speed', ctx);
         if (have >= need - toleranceSec - 1e-6) continue;
+        // Times given after a flight went past were spaced from its real time, not its planned
+        // one. Whether flights are really spaced is what the live check is for.
+        if (when === 'planned' && (a.done || b.done)) {
+          const real = (a.done ? b.planned : b.live) - (a.done ? a.live : a.planned);
+          if (real >= need || -real >= neededSec(point, b, a, 'speed', ctx)) continue;
+        }
         const nm = neededNm(point, a.cwt, b.cwt, ctx);
         out.push({
           rule: 'spacing', point, ids: [a.id, b.id],

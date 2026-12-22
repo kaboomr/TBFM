@@ -1,15 +1,16 @@
+/** Made-up arrival traffic on the real STARs, for tests and simulation. */
 import { readFileSync } from 'node:fs';
-import { loadNav } from '../../../tools/navdata/load.ts';
+import { loadNav } from '../navdata/load.ts';
 import {
   buildNetwork, crossPoints, distanceNm, emptySchedule, MATCH, parseRoute, runwayPoint, schedule, toRunway,
   type AirportConfig, type Arriving, type Network, type Option, type RoutePoint, type Schedule, type ScheduleContext, type Settings, type Stop, type Wake,
-} from '../src/index.ts';
-import { KDFW, plan, T0 } from './helpers.ts';
+} from '../../packages/engine/src/index.ts';
 
 export const NAV = loadNav();
-const read = (path: string): unknown => JSON.parse(readFileSync(new URL(`../../../config/${path}`, import.meta.url), 'utf8'));
+const read = (path: string): unknown => JSON.parse(readFileSync(new URL(`../../config/${path}`, import.meta.url), 'utf8'));
 export const KATL = read('airports/KATL.json') as AirportConfig;
-export { KDFW };
+export const KDFW = read('airports/KDFW.json') as AirportConfig;
+export const T0 = 1_800_000_000;
 export const WAKE = read('wake.json') as Wake;
 export const NETWORKS: Record<string, Network> = { KATL: buildNetwork(KATL, NAV), KDFW: buildNetwork(KDFW, NAV) };
 export const NONE = { landed: new Set<string>(), lost: new Set<string>() };
@@ -42,7 +43,10 @@ export function pathOf(airport: AirportConfig, star: string, transition: string,
   let path = paths.get(key);
   if (!path) {
     const via = airport.stars[star]?.via?.[flow];
-    const route = parseRoute(plan({ departure: 'KSEA', arrival: airport.icao, route: `${transition} ${NAV.procedures[airport.icao]?.stars[star]?.code ?? ''}` }), NAV, { runway, ...(via && { via }) });
+    const route = parseRoute(
+      { aircraftType: 'B738', departure: 'KSEA', arrival: airport.icao, rules: 'I', cruiseTasKt: 450, cruiseAltitudeFt: 34000, departureTime: '', enrouteTime: '', revision: 1, route: `${transition} ${NAV.procedures[airport.icao]?.stars[star]?.code ?? ''}` },
+      NAV,
+      { runway, ...(via && { via }) });
     const threshold = airport.runways.value[runway];
     if (!threshold) throw new Error(`No runway ${runway}`);
     path = crossPoints(toRunway(route.points.slice(1), runwayPoint(runway), threshold, 10), NETWORKS[airport.icao] ?? { points: {}, byName: {} }, MATCH.starNm, (p) => p.kind !== 'terminal');

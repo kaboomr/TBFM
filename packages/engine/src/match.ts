@@ -140,8 +140,10 @@ function stopsOf(prediction: Prediction, network: Network, meterFix: string | nu
   let before = { eta: 0, latest: 0 };
   let speedSec = 0;
   const { crossings } = prediction;
+  const places = crossings.map((c) => network.byName[c.name] ?? (network.points[c.name] ? c.name : null));
   crossings.forEach((c, i) => {
-    const id = network.byName[c.name] ?? (network.points[c.name] ? c.name : null);
+    // One stop for each place. A route may name it twice, such as JJEDI and then SITTH: the last one counts.
+    const id = places.includes(places[i] ?? '', i + 1) ? null : (places[i] ?? null);
     const last = i === crossings.length - 1;
     if (!id && !last) {
       leg.push(c.name);

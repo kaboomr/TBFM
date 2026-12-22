@@ -20,6 +20,10 @@ export const SCHEDULE = {
   lateSec: 30,
   /** Delay that vectors can absorb on top of slowing down. More needs a hold. */
   vectorSec: 180,
+  /** Order frozen, but the runway now costs this much more than another, as when it closes: move. */
+  leaveRunwaySec: 300,
+  /** Most delay per second left before the first place. Slower than this is a hold. */
+  delayPerSec: 0.5,
   keepPassedSec: 30 * 60,
 };
 
@@ -124,7 +128,8 @@ export const landingDelayOf = (s: Slot): number => {
   const last = s.stops.at(-1);
   return last ? last.sta - last.eta : 0;
 };
-export const needsHold = (s: Slot): boolean => delayOf(s) > s.speedSec + SCHEDULE.vectorSec;
+export const needsHold = (s: Slot, now: Sec): boolean =>
+  delayOf(s) > Math.min(s.speedSec + SCHEDULE.vectorSec, SCHEDULE.delayPerSec * ((s.stops[0]?.eta ?? now) - now));
 
 interface Placed extends Crosser {
   id: string;
@@ -267,7 +272,8 @@ class Board {
       const minutes = airport.rateWindowMin.value;
       // During a change both rates are known. The lower one is used throughout (ours).
       const rate = Math.min(...settings.landings.map((l) => l.rate));
-      out.push(...(this.shut[point.slice(4)] ?? []), ...rateForbidden(this.landings, Math.max(1, Math.floor((rate * minutes) / 60)), minutes * 60));
+      const never: Forbidden[] = [{ after: -Infinity, before: Infinity, rule: 'Runway not in use' }];
+      out.push(...(this.shut[point.slice(4)] ?? never), ...rateForbidden(this.landings, Math.max(1, Math.floor((rate * minutes) / 60)), minutes * 60));
     }
     return out;
   }
@@ -384,14 +390,24 @@ function arrange(
     const own = flight.options.filter((o) => o.runway === locked);
     const options = own.length > 0 ? own : flight.options;
     const usual = options.find((o) => o.runway === previous?.runway) ?? options.toSorted((a, b) => (a.stops.at(-1)?.eta ?? 0) - (b.stops.at(-1)?.eta ?? 0))[0];
-    let best: { option: Option; froms: (string | null)[]; found: Solution } | null = null;
-    for (const option of options) {
-      const froms = fromsOf(option, previous);
-      const found = board.try(flight, option, froms, control);
-      if (!found) continue;
-      const land = (found.times.at(-1) ?? 0) - (option === usual ? SCHEDULE.switchRunwaySec : 0);
-      const now = best ? (best.found.times.at(-1) ?? 0) - (best.option === usual ? SCHEDULE.switchRunwaySec : 0) : Infinity;
-      if (land < now) best = { option, froms, found };
+    const bestOf = (list: Option[]): { option: Option; froms: (string | null)[]; found: Solution } | null => {
+      let best: { option: Option; froms: (string | null)[]; found: Solution } | null = null;
+      let bestLand = Infinity;
+      for (const option of list) {
+        const froms = fromsOf(option, previous);
+        const found = board.try(flight, option, froms, control);
+        if (!found) continue;
+        const land = (found.times.at(-1) ?? 0) - (option === usual ? SCHEDULE.switchRunwaySec : 0);
+        if (land < bestLand) [best, bestLand] = [{ option, froms, found }, land];
+      }
+      return best;
+    };
+    let best = bestOf(options);
+    // Only a controller's own choice of runway may leave a flight waiting for one that is closed.
+    if (control.runway === undefined && control.landAt === undefined && own.length > 0) {
+      const other = bestOf(flight.options);
+      const landing = (x: typeof best): Sec => x?.found.times.at(-1) ?? Infinity;
+      if (landing(other) < landing(best) - SCHEDULE.leaveRunwaySec) best = other;
     }
     if (!best && control.landAt !== undefined && options[0]) {
       // The controller's time breaks a rule or cannot be reached. Keep it, or the nearest
@@ -409,7 +425,7 @@ function arrange(
       best = { option, froms, found: { times, why: option.stops.map(() => ({ after: 0, before: 0, rule: 'Set by controller' })) } };
     }
     if (!best) {
-      failed.push({ id: flight.id, callsign: flight.callsign, reason: 'No legal time found on any runway' });
+      failed.push({ id: flight.id, callsign: flight.callsign, reason: control.runway !== undefined && own.length > 0 ? `No legal time on runway ${control.runway}, which you chose` : 'No legal time found on any runway' });
       return;
     }
     const left = secondsToFix(best.option, ctx.now) / 60;
@@ -559,7 +575,7 @@ export function schedule(
   for (const s of slots) {
     const late = s.lostAt === null ? s.stops.find((x) => x.eta - x.sta > SCHEDULE.lateSec) : undefined;
     if (late) s.warnings.push(`Cannot make its time at ${late.point}: ${Math.round(late.eta - late.sta)} s late`);
-    if (needsHold(s)) s.warnings.push('Needs a hold: more delay than speed and vectors can absorb');
+    if (needsHold(s, now)) s.warnings.push('Needs a hold: more delay than speed and vectors can absorb');
   }
   // A landing time is applied once, and then the slot is frozen with it.
   for (const id of Object.keys(controls)) controls[id] = without(controls[id], 'landAt');

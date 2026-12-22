@@ -6,7 +6,7 @@ import {
 import aircraft from '../../../config/performance/aircraft.json';
 import profiles from '../../../config/performance/profiles.json';
 
-const PERFORMANCE = { ...profiles, types: aircraft.types } as unknown as PerformanceData;
+export const PERFORMANCE = { ...profiles, types: aircraft.types } as unknown as PerformanceData;
 /** The site publishes new winds hourly. */
 const WIND_REFRESH_MS = 20 * 60_000;
 const RETRY_MS = 60_000;
@@ -23,6 +23,9 @@ export interface FlightEta {
 
 export interface Etas {
   byId: Map<string, FlightEta>;
+  /** Null until the routes for this airport have loaded. */
+  nav: NavData | null;
+  winds: Weathered;
   navError: boolean;
   /** When the wind forecast was made, or null without winds. */
   windRun: Sec | null;
@@ -165,6 +168,8 @@ export function useEtas(tracker: TrackerState, airport: AirportConfig): Etas {
 
   return {
     byId,
+    nav: Object.hasOwn(procedures, airport.icao) ? routes.nav : null,
+    winds,
     navError: (navError && !base) || failed.includes(airport.icao.slice(0, 2)),
     windRun: winds.run,
     windLoading,
