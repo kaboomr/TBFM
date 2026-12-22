@@ -1,7 +1,7 @@
 import { inCenter } from './airspace.ts';
 import { bearingDeg, destination, distanceNm } from './geo.ts';
 import { altitudeAt, nearestOn, placeAt, SHARED, speedAt, timeAt, type Motion } from './motion.ts';
-import type { NavData } from './navdata.ts';
+import { airportPosition, type NavData } from './navdata.ts';
 import type { Engine } from './performance.ts';
 import { parseLatLon, type Route } from './route.ts';
 import type { FlightPlan, LatLon, Sec } from './types.ts';
@@ -159,7 +159,7 @@ export function ruleProblems(rule: FlowRule, nav: NavData): string[] {
     else if (!pointOf(name, chosen, nav)) out.push(`There are ${all.length} places called ${name}. Choose the one you mean`);
   };
   if (rule.destinations.length === 0) out.push('Give at least one destination');
-  for (const a of [...rule.destinations, ...rule.departures]) if (!Object.hasOwn(nav.airports, a)) out.push(`${a} is not in the FAA airport data. Use the four-letter code`);
+  for (const a of [...rule.destinations, ...rule.departures]) if (!airportPosition(nav, a)) out.push(`${a} is not an airport we know. Use the four-letter code`);
   rule.centers.forEach(center);
   if (rule.place.kind === 'fix') point(rule.place.fix, rule.place.at);
   else if (rule.place.kind === 'line') {
@@ -226,7 +226,7 @@ function crossesBoundary(m: Motion, leaving: string, entering: string, nav: NavD
 function flownThrough(route: Route, plan: FlightPlan, centers: string[], nav: NavData): string | null {
   const boundaries = nav.centers;
   if (!boundaries) return null;
-  const { points } = route;
+  const points = route.origin ? [route.origin, ...route.points] : route.points;
   const cruise = plan.cruiseAltitudeFt ?? 35_000;
   for (let i = 0; i + 1 < points.length; i++) {
     const [a, b] = [points[i], points[i + 1]];

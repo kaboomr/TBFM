@@ -1,4 +1,5 @@
 import { ARRIVALS } from './arrivals.ts';
+import { climbingOn, elevationOf, type InUse } from './departures.ts';
 import { matchRule, type FlowMatch, type FlowRule, type FlowSubject } from './flows.ts';
 import { distanceNm } from './geo.ts';
 import { matchDeparture, type MatchContext } from './match.ts';
@@ -22,6 +23,10 @@ export interface FlowInputs {
   arrivals: Record<string, { landings: Landing[]; match: MatchContext }>;
   /** Flights to keep even if no rule covers them any more. */
   keep: Set<string>;
+  /** Runways each airport is departing from, if known. */
+  departing?: Record<string, InUse | null>;
+  /** The runway a controller has entered for a flight, by flight id. */
+  runways?: Record<string, string>;
   /** What a controller has decided about unclear flights, by `choiceKey`. */
   choices: Record<string, FlowChoice>;
   /** Parsed routes, kept between updates. */
@@ -68,10 +73,19 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
     const { report } = track;
     const { id, callsign, plan } = report;
     if (!plan || (!destinations.has(plan.arrival) && !input.keep.has(id))) continue;
-    const key = `${plan.departure} ${plan.arrival} ${plan.route}`;
-    const route = input.routes.get(key) ?? parseRoute(plan, nav);
+    const own = input.runways?.[id];
+    const flying = report.groundspeedKt >= TRACKING.flyingKt;
+    // In the air, what it is doing says more than what the airport is doing.
+    const departing = flying || track.hasFlown ? climbingOn(plan, track, nav, now) : own ? [own] : input.departing?.[plan.departure]?.runways;
+    const key = `${plan.departure} ${plan.arrival} ${plan.route} ${departing?.join('/') ?? ''}`;
+    let route = input.routes.get(key) ?? parseRoute(plan, nav, departing && { departing });
     input.routes.set(key, route);
-    const home = airportPosition(nav, plan.departure);
+    let home = airportPosition(nav, plan.departure);
+    if (!home && !track.hasFlown) {
+      // In no list of airports, so take it from where the aircraft is parked.
+      home = report.position;
+      route = { ...route, origin: { name: plan.departure, position: home } };
+    }
     const goal = airportPosition(nav, plan.arrival);
     const type = Object.hasOwn(performance.types, plan.aircraftType) ? performance.types[plan.aircraftType] : undefined;
     const about = { id, callsign, departure: plan.departure, arrival: plan.arrival };
@@ -85,20 +99,19 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
       }
     };
 
-    const flying = report.groundspeedKt >= TRACKING.flyingKt;
     const beside = (p: typeof home): boolean => p !== null && distanceNm(p, report.position) <= ARRIVALS.airportRadiusNm;
     const paused = !flying && (report.altitudeFt > TRACKING.highestGroundFt || (track.hasFlown && !beside(home) && !beside(goal)));
     const airborne = flying || paused;
     if (!airborne) {
       if (beside(goal) && !beside(home)) continue; // it has arrived
       if (!beside(home)) {
-        list(home ? `On the ground, but not at ${plan.departure}` : `${plan.departure || 'Its departure airport'} is not in the FAA data`);
+        list(home ? `On the ground, but not at ${plan.departure}` : `${plan.departure || 'Its departure airport'} is not an airport we know`);
         continue;
       }
     }
 
-    const fieldFt = nav.airports[plan.arrival]?.[2] ?? 0;
-    const homeFt = nav.airports[plan.departure]?.[2] ?? 0;
+    const fieldFt = elevationOf(nav, plan.arrival);
+    const homeFt = airportPosition(nav, plan.departure) ? elevationOf(nav, plan.departure) : report.altitudeFt;
     const cache = new Map<Sec, Motion | null>();
     const fly = (takeoff: Sec): Motion | null => {
       const at = airborne ? now : takeoff;
@@ -151,9 +164,10 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
       id, callsign, cwt: type?.[2] ?? null, departure: plan.departure, arrival: plan.arrival, home, goal, airborne,
       moving: !airborne && report.groundspeedKt >= MOVING_KT, lost: track.lostAt !== null, matches, perhaps,
       path: (takeoff) => fly(takeoff) ?? motion,
+      ...(route.sid && !airborne && { sid: route.sid }),
       slowestAt: airborne && first ? now + (timeAt(motion, first.nm) - now) / slow : null,
       ...(metered && !airborne && {
-        landing: (takeoff: Sec) => matchDeparture({ id, callsign }, plan, metered.landings, { ...metered.match, now: takeoff }),
+        landing: (takeoff: Sec) => matchDeparture({ id, callsign }, plan, metered.landings, { ...metered.match, now: takeoff }, departing),
       }),
     });
   }

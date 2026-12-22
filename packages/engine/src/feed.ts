@@ -1,3 +1,4 @@
+import { atisDepartures } from './departures.ts';
 import type { FeedSnapshot, FlightPlan, PilotReport, Sec } from './types.ts';
 
 type Json = Record<string, unknown>;
@@ -71,6 +72,18 @@ function parsePilot(v: unknown): PilotReport | null {
   };
 }
 
+/** Departure runways from every ATIS. An airport can have one for arrivals and one for departures. */
+function departing(list: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const raw of Array.isArray(list) ? list : []) {
+    if (!isObject(raw) || !Array.isArray(raw.text_atis)) continue;
+    const [, icao, part] = /^([A-Z]{4})_(?:([A-Z])_)?ATIS$/.exec(text(raw.callsign)) ?? [];
+    const found = icao ? atisDepartures(raw.text_atis.filter((x) => typeof x === 'string').join(' ')) : [];
+    if (icao && found.length > 0 && (part === 'D' || !out[icao])) out[icao] = found;
+  }
+  return out;
+}
+
 /**
  * Read the VATSIM v3 feed. Keeps only the fields we need, so real names and CIDs
  * go no further than this function. Throws only if the whole file is unusable.
@@ -96,7 +109,7 @@ export function parseFeed(json: unknown): FeedSnapshot {
     if (callsign && plan) prefiles.push({ callsign, plan });
     else rejected++;
   }
-  return { publishedAt, pilots: [...byId.values()], prefiles, rejected };
+  return { publishedAt, pilots: [...byId.values()], prefiles, rejected, departing: departing(json.atis) };
 }
 
 /** First v3 data address in VATSIM's status file, accepted only on vatsim.net. */

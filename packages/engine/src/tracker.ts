@@ -30,6 +30,8 @@ export interface Track {
   verticalSpeedFpm: number | null;
   /** Seen flying since we started watching. */
   hasFlown: boolean;
+  /** Seen taking off: when, and which way, true. */
+  tookOff?: { deg: number; at: Sec };
   /** The last report moved further than its speed allows. */
   jumped: boolean;
   /** Set once the flight is missing from the feed. */
@@ -39,6 +41,8 @@ export interface Track {
 export interface TrackerState {
   publishedAt: Sec;
   tracks: Record<string, Track>;
+  /** Departure runways by airport, from the ATIS. */
+  departing?: Record<string, string[]>;
 }
 
 export const EMPTY_TRACKER: TrackerState = { publishedAt: 0, tracks: {} };
@@ -63,7 +67,7 @@ export function updateTrack(prev: Track | undefined, report: PilotReport): Track
   const moved = distanceNm(prev.report.position, report.position);
   const fastest = Math.max(prev.report.groundspeedKt, report.groundspeedKt);
   const jumped = moved > (fastest * dt * TRACKING.jumpFactor) / 3600 + TRACKING.jumpSlackNm;
-  if (jumped) return { report, trackDeg: null, verticalSpeedFpm: null, hasFlown, jumped, lostAt: null };
+  if (jumped) return { report, trackDeg: null, verticalSpeedFpm: null, hasFlown, ...(prev.tookOff && { tookOff: prev.tookOff }), jumped, lostAt: null };
 
   const weight = 1 - Math.exp(-dt / TRACKING.smoothingSec);
   let trackDeg = prev.trackDeg;
@@ -76,7 +80,9 @@ export function updateTrack(prev: Track | undefined, report: PilotReport): Track
     prev.verticalSpeedFpm === null
       ? measuredVs
       : prev.verticalSpeedFpm + (measuredVs - prev.verticalSpeedFpm) * weight;
-  return { report, trackDeg, verticalSpeedFpm, hasFlown, jumped, lostAt: null };
+  // The first move after starting to fly is still along the runway.
+  const off = !isFlying(prev.report) && isFlying(report) && moved >= TRACKING.minMoveNm ? { deg: bearingDeg(prev.report.position, report.position), at: report.reportedAt } : prev.tookOff;
+  return { report, trackDeg, verticalSpeedFpm, hasFlown, ...(off && { tookOff: off }), jumped, lostAt: null };
 }
 
 /** Next tracker state. Flights missing from the feed are kept briefly as lost. */
@@ -94,7 +100,7 @@ export function step(prev: TrackerState, feed: FeedSnapshot, now: Sec): TrackerS
     const lostAt = t.lostAt ?? now;
     if (now - lostAt < TRACKING.keepLostSec) tracks[id] = { ...t, lostAt };
   }
-  return { publishedAt: feed.publishedAt, tracks };
+  return { publishedAt: feed.publishedAt, tracks, ...(feed.departing && { departing: feed.departing }) };
 }
 
 /** Where the aircraft should be at `now`, moved along its track from its own report. */

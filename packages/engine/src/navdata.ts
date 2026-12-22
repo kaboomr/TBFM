@@ -30,12 +30,20 @@ export interface NavData {
   variation?: Record<string, (number | null)[]>;
   airways: Record<string, string[][]>;
   airports: Record<string, [lat: number, lon: number, elevationFt: number]>;
+  /** Airports the FAA does not list, from OurAirports. Only where they are: no fixes or procedures. */
+  world?: Record<string, [lat: number, lon: number, elevationFt: number]>;
   centers?: Centers;
   /** Loaded as needed. */
   procedures: ProcedureShard;
 }
 
 export const airportPosition = (nav: NavData, icao: string): LatLon | null => {
-  const a = nav.airports[icao];
+  const a = Object.hasOwn(nav.airports, icao) ? nav.airports[icao] : nav.world && Object.hasOwn(nav.world, icao) ? nav.world[icao] : undefined;
   return a ? { lat: a[0], lon: a[1] } : null;
 };
+
+/**
+ * Whether the FAA data has the fixes and procedures around an airport. It also lists some Canadian
+ * and Caribbean airports, but not what is around them. Goes by the first letters of US codes.
+ */
+export const inFaaData = (nav: NavData, icao: string): boolean => /^(K|P|T[IJ]|NST)/.test(icao) && Object.hasOwn(nav.airports, icao);

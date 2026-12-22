@@ -16,7 +16,7 @@ might belong, but are not clear, are listed apart:
 - The route could not be fully read, and it passes within 100 nm of the fix.
 - The route passes within 30 nm of the fix, but not over it.
 - The flight filed over the place but seems to be heading for a later fix.
-- The departure airport is not in the FAA data, or the flight is on the ground elsewhere.
+- The flight is on the ground, but not at the airport it filed from.
 
 ### Unclear flights
 
@@ -56,6 +56,37 @@ Who is placed first:
    ready time, or "Hold a slot" gives a flight its own.
 
 Flights from all airports are in one list.
+
+## Which way the airport departs
+
+Many SIDs are longer in one direction. PHIIL3 from KATL is about 40 miles to PHIIL going east and 65 going west, which is
+about 4 minutes in still air. The FAA data lists the fixes of each SID by runway, so this works at every US airport where it
+does (97 airports, 341 SIDs), with no charts to enter. The runways come from the first of these that says something:
+
+1. The runway you enter for one flight, under its callsign.
+2. The direction you pick above the ladder, "KATL departs".
+3. The ATIS on VATSIM. Only the runways are read, and only in the usual wordings, such as "DEPG RWYS 26L AND 27R".
+4. The last takeoff seen there in the past 45 minutes.
+5. The forecast wind, if it is 5 kt or more. **This is a guess**, and the menu says so.
+
+If none does, only the part of the SID that all runways share is used, so times can be too early. The menu then says "Not known".
+In the air, the app goes by the SID branch the flight is really on. Changing the direction can make an issued release show as broken,
+because the flight now reaches the place at another time.
+
+**Not covered:** SIDs that are only radar vectors, turns to a first fix that the FAA data does not list, and speed limits on a SID.
+Where two runways that way have different paths, such as 26L and 27R, the middle one by length is used until you enter a runway.
+
+## Airports outside the US
+
+Airport positions elsewhere come from [OurAirports](https://ourairports.com/data/), which is in the public domain and gives no guarantee
+of accuracy. Fixes and airways there are not in our data. So:
+
+- **To another country:** the route is followed to the last fix the FAA lists, then straight to the airport.
+- **From another country:** a straight line from the airport, or from the aircraft once it is flying, to the first fix the FAA lists.
+- **From an airport in no list:** the same, from where the aircraft is parked.
+- After an unknown name, a familiar one is used only if it is on the way, because names are used again around the world.
+
+Times for the unknown part are rough. They get better once the flight reaches the first known fix.
 
 ## Where the miles are measured
 

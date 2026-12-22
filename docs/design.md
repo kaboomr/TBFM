@@ -546,6 +546,8 @@ Chosen while building milestone 6, without asking. Say if you want any changed:
 | The ladder runs on wheels-up time from one airport, not time over the place | Corrected by the user: a call for release is about when the wheels leave the ground |
 | Releases in other flows are shown in grey, because they block the runway | The breaks they leave looked like mistakes |
 | A flow named after its destination is renamed when that changes | "KDFW over BLH" stayed on a flow to KSFO |
+| Departure runways: the controller, then ATIS, then takeoffs seen, then wind | From most to least certain. The menu says which one is used |
+| Airports abroad from OurAirports | Public domain. The FAA lists only US airports and some neighbours |
 | Only flying and released flights are on the ladder | Asked for by the user. Slots that are only held can still move |
 | "All" on the ladder shows each departure at its own takeoff time | Asked for by the user. Lining flights up by the place would show times that are not releases |
 | The first load bar is only what is left of the quarter hour | Flights that have landed are gone from the data |

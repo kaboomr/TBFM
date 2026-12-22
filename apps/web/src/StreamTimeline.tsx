@@ -121,7 +121,8 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
   const drop = (d: DepartureRow) => (): void => {
     if (!grab.current) return;
     grab.current = null;
-    if (drag?.moved && drag.to !== null) onPlace(d, drag.to);
+    // New positions may have moved the edge of the gap by a second or two since the last movement.
+    if (drag?.moved && drag.to !== null) onPlace(d, fitsAt(drag.to) ? drag.to : snap(drag.to));
     else if (drag && !drag.moved) onChoose(d.id);
     setDrag(null);
   };

@@ -92,7 +92,7 @@ describe('parseRoute with the FAA data', () => {
     expect(r.startsLate).toBe(true);
   });
   it('gives no path for an unknown destination', () => {
-    expect(parse('KDFW', 'EGLL', 'DCT').points).toEqual([]);
+    expect(parse('KDFW', 'ZZZZ', 'DCT').points).toEqual([]);
   });
   it('never makes a leg that cannot be flown: every route is finite and in order', () => {
     const r = parse('KATL', 'KDFW', 'NASSA2 VUZ DCT HRISN DCT IZAAC');

@@ -1,6 +1,6 @@
 import { bearingDeg, destination, distanceNm } from './geo.ts';
 import { magneticVariation } from './magnetic.ts';
-import { airportPosition, type Limit, type NavData, type Procedure } from './navdata.ts';
+import { airportPosition, inFaaData, type Limit, type NavData, type Procedure } from './navdata.ts';
 import type { FlightPlan, LatLon } from './types.ts';
 
 export interface RoutePoint {
@@ -23,6 +23,10 @@ export interface Route {
   notes: string[];
   /** The route starts outside US data, so the part before `points[0]` is not known. */
   startsLate: boolean;
+  /** With `startsLate`, the departure airport if its place is known. The path from there is a straight line. */
+  origin?: RoutePoint;
+  /** The SID branch used, if the departure runways were given and matter. */
+  sid?: { code: string; runways: string[] };
 }
 
 /** How to fly the STAR, once the landing direction is known. */
@@ -32,6 +36,8 @@ export interface StarChoice {
   runway?: string;
   /** Take the branch through this fix. */
   via?: string;
+  /** Departure runways, any of which may be used. */
+  departing?: string[];
 }
 
 /** A point this far out of the way is taken as a wrong match. Ours. */
@@ -174,6 +180,45 @@ const crossing = (a: string[][] = [], b: string[][] = []): string | undefined =>
   return a.flat().find((p) => on.has(p));
 };
 
+const wordsOf = (plan: FlightPlan): string[] => {
+  // "BEREE3.CRIED" and "AKUNA9.MLC" are two names joined by a dot.
+  const words = plan.route.split(/[\s.]+/).filter(Boolean);
+  // KATL045012 is a place near KATL, not KATL itself.
+  const isAirport = (w: string | undefined, icao: string): boolean => w !== undefined && w.startsWith(icao) && !parseFixRadial(w.split('/')[0] ?? '');
+  if (isAirport(words[0], plan.departure)) words.shift();
+  if (isAirport(words.at(-1), plan.arrival)) words.pop();
+  return words;
+};
+
+/** The SID in a route, and which word it is. */
+function sidIn(words: string[], plan: FlightPlan, nav: NavData): { sid: Procedure | null; at: number } {
+  const list = nav.procedures[plan.departure]?.sids;
+  const at = words.slice(0, 3).findIndex((w) => findProcedure(list, w));
+  return { sid: findProcedure(list, words[at]), at };
+}
+export const filedSid = (plan: FlightPlan, nav: NavData): Procedure | null => sidIn(wordsOf(plan), plan, nav).sid;
+
+/**
+ * The part of a SID flown from the runways in use, such as east or west at KATL. If they have
+ * different paths, the middle one by length. Without runways, only the part that all of them share.
+ */
+function sidBody(sid: Procedure, runways: string[] | undefined, from: LatLon | null, nav: NavData): { points: string[]; runways: string[] } {
+  const paths = new Set(sid.bodies.map((b) => b.points.join(' ')));
+  if (paths.size > 1 && from) {
+    const fits = sid.bodies.filter((b) => b.runways.some((x) => runways?.includes(x))).map((b) => {
+      let [at, nm] = [from, 0];
+      for (const name of b.points) {
+        const p = nearest(nav.points[name], at);
+        if (p) [at, nm] = [p, nm + distanceNm(at, p)];
+      }
+      return { b, nm };
+    }).sort((x, y) => x.nm - y.nm);
+    const middle = fits[Math.floor((fits.length - 1) / 2)];
+    if (middle) return middle.b;
+  }
+  return { points: shared(sid.bodies.map((b) => b.points), 'end'), runways: [] };
+}
+
 /**
  * Turn a filed route into a path. VATSIM approximation: pilots type these by hand,
  * so anything unclear is skipped and noted rather than rejected. Unless a runway is
@@ -182,16 +227,13 @@ const crossing = (a: string[][] = [], b: string[][] = []): string | undefined =>
 export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = {}): Route {
   const notes: string[] = [];
   const destination = airportPosition(nav, plan.arrival);
-  if (!destination) return { points: [], star: null, complete: false, notes: ['Destination not in the FAA data'], startsLate: false };
-  const departure = airportPosition(nav, plan.departure);
+  if (!destination) return { points: [], star: null, complete: false, notes: ['Destination airport not known'], startsLate: false };
+  // Fixes and procedures end at the edge of the FAA data. Beyond it only the airports are known.
+  const [homeKnown, abroad] = [inFaaData(nav, plan.departure), !inFaaData(nav, plan.arrival)];
+  const home = airportPosition(nav, plan.departure);
+  const departure = homeKnown ? home : null;
 
-  // "BEREE3.CRIED" and "AKUNA9.MLC" are two names joined by a dot.
-  const words = plan.route.split(/[\s.]+/).filter(Boolean);
-  // KATL045012 is a place near KATL, not KATL itself.
-  const isAirport = (w: string | undefined, icao: string): boolean => w !== undefined && w.startsWith(icao) && !parseFixRadial(w.split('/')[0] ?? '');
-  if (isAirport(words[0], plan.departure)) words.shift();
-  if (isAirport(words.at(-1), plan.arrival)) words.pop();
-
+  const words = wordsOf(plan);
   // Procedures come off each end first.
   const starList = nav.procedures[plan.arrival]?.stars;
   const starAt = words.findLastIndex((w) => findProcedure(starList, w));
@@ -206,9 +248,8 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
     words.length = starAt;
     if (after && Object.hasOwn(star.transitions, after) && !words.includes(after)) words.push(after);
   }
-  const sidList = nav.procedures[plan.departure]?.sids;
-  const sidAt = words.slice(0, 3).findIndex((w) => findProcedure(sidList, w));
-  const sid = findProcedure(sidList, words[sidAt]);
+  const { sid, at: sidAt } = sidIn(words, plan, nav);
+  const first = sid && sidBody(sid, choice.departing, departure, nav);
   if (sid) words.splice(0, sidAt + 1);
 
   let complete = true;
@@ -224,7 +265,7 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
   }
   // A procedure we do not have is a different problem from a fix we do not have.
   const last = tokens.at(-1);
-  if (!star && last && (last.kind === 'unknown' || last.kind === 'foreignAirway') && PROCEDURE.test(last.name)) {
+  if (!star && !abroad && last && (last.kind === 'unknown' || last.kind === 'foreignAirway') && PROCEDURE.test(last.name)) {
     tokens.pop();
     doubt(`${last.name} is not a current STAR for ${plan.arrival}`);
   }
@@ -253,12 +294,11 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
   });
 
   // Join the SID to the first point and the STAR to the last.
-  if (sid) {
-    const body = shared(sid.bodies.map((b) => b.points), 'end');
-    const first = names[0]?.name ?? '';
-    const exit = sid.transitions[first] ?? Object.values(sid.transitions).find((t) => t.includes(first));
-    let chain = [...body, ...(exit ?? [])];
-    if (chain.includes(first)) chain = chain.slice(0, chain.indexOf(first));
+  if (sid && first) {
+    const joins = names[0]?.name ?? '';
+    const exit = sid.transitions[joins] ?? Object.values(sid.transitions).find((t) => t.includes(joins));
+    let chain = [...first.points, ...(exit ?? [])];
+    if (chain.includes(joins)) chain = chain.slice(0, chain.indexOf(joins));
     names.unshift(...chain.map((name): Token => ({ kind: 'point', name })));
   }
   const limits = new Map<Token, Limit>();
@@ -282,13 +322,14 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
       if (limit) limits.set(t, limit);
       names.push(t);
     }
-  } else if (complete) doubt('No STAR filed');
+  } else if (complete && !abroad) doubt('No STAR filed');
 
   // Work backwards from the destination, choosing the nearest place with each name.
   const points: RoutePoint[] = [{ name: plan.arrival, position: destination }];
   let next = destination;
   let startsLate = !departure;
-  for (const t of names.toReversed()) {
+  if (abroad) startsLate = outbound(points, names, homeKnown, home, nav, notes, doubt);
+  else for (const t of names.toReversed()) {
     if (points[0]?.name === t.name) continue;
     const position = t.kind === 'latlon' ? t.position
       : t.kind === 'radial' ? nearest(radialPlaces(t.radial, nav), next)
@@ -325,5 +366,43 @@ export function parseRoute(plan: FlightPlan, nav: NavData, choice: StarChoice = 
       doubt(`${p.name} is far off the route`);
     }
   }
-  return { points, star: star?.code ?? null, complete, notes, startsLate };
+  return {
+    points, star: star?.code ?? null, complete, notes, startsLate, ...(startsLate && home && { origin: { name: plan.departure, position: home } }),
+    ...(sid && first && first.runways.length > 0 && { sid: { code: sid.code, runways: first.runways } }),
+  };
+}
+
+/** On a route that leaves US data, a point may add this much to the way there. Ours. */
+const ONWARD = { factor: 1.15, slackNm: 50 };
+
+/**
+ * Fill in `points`, which holds only a foreign destination, from the departure on. After a name we
+ * do not know, or before the first one we do, a familiar name counts only if it is on the way.
+ * Returns whether the start of the route is unknown.
+ */
+function outbound(points: RoutePoint[], names: Token[], homeKnown: boolean, home: LatLon | null, nav: NavData, notes: string[], doubt: (note: string) => void): boolean {
+  const goal = points[0];
+  if (!goal || !home) return true;
+  let at = home;
+  let sure = homeKnown;
+  let unknown: string[] = [];
+  const found: RoutePoint[] = [];
+  for (const t of names) {
+    const p = t.kind === 'latlon' ? t.position : t.kind === 'radial' ? nearest(radialPlaces(t.radial, nav), at) : t.kind === 'point' ? nearest(nav.points[t.name], at) : null;
+    const onward = p && distanceNm(at, p) + distanceNm(p, goal.position) <= ONWARD.factor * distanceNm(at, goal.position) + ONWARD.slackNm;
+    if (!p || (!sure && !onward)) {
+      unknown.push(t.name);
+      sure = false;
+      continue;
+    }
+    // Both sides of it are known, so this is a mistake in the route and not the edge of the data.
+    if (found.length > 0 || homeKnown) for (const n of unknown) doubt(`Unknown point ${n}`);
+    unknown = [];
+    if (found.at(-1)?.name !== t.name) found.push({ name: t.name, position: p, ...(t.kind === 'radial' && t === names[0] && { cleared: true }) });
+    at = p;
+  }
+  const last = found.at(-1)?.name;
+  if (unknown.length > 0) notes.push(last ? `Route not known after ${last}` : 'Route not known');
+  points.unshift(...found);
+  return !homeKnown;
 }

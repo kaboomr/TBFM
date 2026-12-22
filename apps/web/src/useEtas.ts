@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  parseRoute, predict, predictFromTakeoff, TRACKING,
+  elevationOf, parseRoute, predict, predictFromTakeoff, TRACKING,
   type AirportConfig, type FlightPlan, type NavData, type PerformanceData, type Prediction, type Route, type Sec, type TrackerState, type Weathered,
 } from '@tbfm/engine';
 import aircraft from '../../../config/performance/aircraft.json';
@@ -51,7 +51,7 @@ export function useEtas(tracker: TrackerState, airport: AirportConfig, { nav: al
         ? predict(t, route, PERFORMANCE, field, winds, now)
         : t.hasFlown
           ? null
-          : predictFromTakeoff(plan, route, PERFORMANCE, nav.airports[plan.departure]?.[2] ?? 0, field, winds, now);
+          : predictFromTakeoff(plan, route, PERFORMANCE, elevationOf(nav, plan.departure), field, winds, now);
       if (prediction) result.set(t.report.id, { route, prediction, fromTakeoff: !flying, start: now });
     }
     return result;

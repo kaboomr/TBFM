@@ -34,7 +34,7 @@ export function FlowMap({ rule, plan, flights, nav, now, chosen, onChoose }: {
   const goals = rule.destinations.flatMap((icao) => { const at = airportPosition(nav, icao); return at ? [{ icao, at }] : []; });
   const shown = rule.centers.map((c) => centers[c]?.high ?? []);
   const corners: LatLon[] = shown.flatMap((ring) => ring.flatMap((lat, i) => (i % 2 === 0 ? [{ lat, lon: ring[i + 1] ?? 0 }] : [])));
-  const focus = [...corners, ...goals.map((g) => g.at), ...(named ? [named] : []), ...mine.map((m) => m.match.position)];
+  const focus = [...corners, ...goals.filter((g) => corners.length === 0 || Object.hasOwn(nav.airports, g.icao)).map((g) => g.at), ...(named ? [named] : []), ...mine.map((m) => m.match.position)];
   const range = (pick: (p: LatLon) => number): [number, number] => (focus.length > 0 ? [Math.min(...focus.map(pick)), Math.max(...focus.map(pick))] : [30, 40]);
   const [south, north] = range((p) => p.lat);
   const [west, east] = range((p) => p.lon);

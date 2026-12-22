@@ -107,6 +107,8 @@ export interface FeedSnapshot {
   publishedAt: Sec;
   pilots: PilotReport[];
   prefiles: { callsign: string; plan: FlightPlan }[];
+  /** Departure runways by airport, for those whose ATIS says. Nothing else of the ATIS is kept. */
+  departing?: Record<string, string[]>;
   /** Records that could not be read. One bad record never drops the others. */
   rejected: number;
 }

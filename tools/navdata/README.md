@@ -16,7 +16,14 @@ Run once per 28-day FAA cycle. Both products are free, public and need no accoun
 node tools/navdata/build.ts --nasr FOLDER --cifp FAACIFP18 --out apps/web/public/nav
 ```
 
+4. **Airports elsewhere**, from [OurAirports](https://ourairports.com/data/) (public domain): download
+   `https://davidmegginson.github.io/ourairports-data/airports.csv` and run
+
+```bash
+node tools/navdata/world.ts --csv airports.csv --out apps/web/public/nav
+```
+
 The FAA asks users of the CIFP to pass on its error notices. They are on the CIFP page.
 
-**Limits.** US data only. Foreign airports, airways and most foreign fixes are missing,
+**Limits.** US data only. Foreign airways and most foreign fixes are missing,
 so only the part of a route the data covers is used.

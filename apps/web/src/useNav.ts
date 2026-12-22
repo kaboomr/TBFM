@@ -86,15 +86,16 @@ export function useNav(tracker: TrackerState, destinations: string[]): NavState 
 
   const [loadNav] = useState(() => async (signal: AbortSignal) => {
     try {
-      const [meta, points, variation, airways, airports, centers] = await Promise.all([
+      const [meta, points, variation, airways, airports, world, centers] = await Promise.all([
         getJson<{ effective: string }>('./nav/meta.json', signal),
         getJson<Base['points']>('./nav/points.json', signal),
         getJson<NonNullable<Base['variation']>>('./nav/variation.json', signal),
         getJson<Base['airways']>('./nav/airways.json', signal),
         getJson<Base['airports']>('./nav/airports.json', signal),
+        getJson<NonNullable<Base['world']>>('./nav/world.json', signal),
         getJson<NonNullable<Base['centers']>>('./nav/centers.json', signal),
       ]);
-      setBase({ effective: meta.effective, points, variation, airways, airports, centers });
+      setBase({ effective: meta.effective, points, variation, airways, airports, world, centers });
       setNavError(false);
       return null;
     } catch {
@@ -118,7 +119,7 @@ export function useNav(tracker: TrackerState, destinations: string[]): NavState 
 
   const wanted = new Set(destinations);
   const from = Object.values(tracker.tracks).flatMap((t) => (wanted.has(t.report.plan?.arrival ?? '') ? [t.report.plan?.departure ?? ''] : []));
-  const shardsWanted = [...new Set([...destinations, ...from].map((a) => a.slice(0, 2)))].filter((x) => /^[A-Z0-9]{2}$/.test(x)).sort().join(' ');
+  const shardsWanted = [...new Set([...destinations, ...from].filter((a) => !base || Object.hasOwn(base.airports, a)).map((a) => a.slice(0, 2)))].filter((x) => /^[A-Z0-9]{2}$/.test(x)).sort().join(' ');
   const { procedures, failed } = useProcedures(shardsWanted);
   const nav = useMemo(() => base && { ...base, procedures }, [base, procedures]);
   const error = (navError && !base) || destinations.some((d) => failed.includes(d.slice(0, 2)));

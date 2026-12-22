@@ -1,3 +1,4 @@
+import { elevationOf } from './departures.ts';
 import { bearingDeg, destination, distanceNm } from './geo.ts';
 import type { NavData } from './navdata.ts';
 import type { FixPoint, Network } from './network.ts';
@@ -183,14 +184,14 @@ export function matchFlight(track: Track, landings: Landing[], ctx: MatchContext
 }
 
 /** The same for a flight on the ground that takes off at `ctx.now`. Never a gate time. */
-export function matchDeparture(flight: { id: string; callsign: string }, plan: FlightPlan, landings: Landing[], ctx: MatchContext): Arriving {
-  const fromFt = ctx.nav.airports[plan.departure]?.[2] ?? 0;
-  return waysIn(flight, plan, null, landings, ctx, (route) => predictFromTakeoff(plan, route, ctx.performance, fromFt, ctx.airport.elevationFt.value, ctx.weather, ctx.now));
+export function matchDeparture(flight: { id: string; callsign: string }, plan: FlightPlan, landings: Landing[], ctx: MatchContext, departing?: string[]): Arriving {
+  const fromFt = elevationOf(ctx.nav, plan.departure);
+  return waysIn(flight, plan, null, landings, ctx, (route) => predictFromTakeoff(plan, route, ctx.performance, fromFt, ctx.airport.elevationFt.value, ctx.weather, ctx.now), departing);
 }
 
 function waysIn(
   flight: { id: string; callsign: string }, plan: FlightPlan, track: Track | null, landings: Landing[], ctx: MatchContext,
-  fly: (route: Route) => Prediction | null,
+  fly: (route: Route) => Prediction | null, departing?: string[],
 ): Arriving {
   const { airport, network, nav, performance, now } = ctx;
   const result: Arriving = {
@@ -210,7 +211,7 @@ function waysIn(
       if (!threshold || done.has(runway)) continue;
       done.add(runway);
       const via = kept ? undefined : config?.via?.[landing.flow];
-      const route = parseRoute(plan, nav, { runway, ...(star && { star }), ...(via && { via }) });
+      const route = parseRoute(plan, nav, { runway, ...(star && { star }), ...(via && { via }), ...(departing && { departing }) });
       const path = crossPoints(
         toRunway(route.points, runwayPoint(runway), threshold, airport.finalJoinNm.value),
         network,

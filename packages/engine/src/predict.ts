@@ -14,6 +14,8 @@ export const JOIN = {
   onRouteNm: 5,
   /** Pointing this close to a later fix counts as cleared direct to it. */
   directDeg: 4,
+  /** Further than this from the first known point, pointing at a later one proves nothing. */
+  unknownNm: 100,
   /**
    * A flight this close to the start of a direct, or to the line from there, is flying it. A VOR's
    * radials can be 8 degrees from today's magnetic north, which is 20 nm at 150 nm out.
@@ -49,7 +51,7 @@ export interface Prediction {
 const turn = (a: number, b: number): number => Math.abs(((a - b + 540) % 360) - 180);
 
 /** Distance from a point to a leg, and whether the nearest place is beyond either end. */
-function offLeg(p: LatLon, a: LatLon, b: LatLon): { nm: number; bearing: number } {
+export function offLeg(p: LatLon, a: LatLon, b: LatLon): { nm: number; bearing: number } {
   const length = distanceNm(a, b);
   const toP = distanceNm(a, p);
   const course = bearingDeg(a, b);
@@ -99,6 +101,12 @@ export function remainingRoute(
   const course = (p: RoutePoint): number => (trackDeg === null ? 0 : turn(bearingDeg(position, p.position), trackDeg));
   const later = points.map((p, i) => ({ p, i })).slice(start);
   const beforeStart = route.startsLate && nearestLeg <= 0;
+
+  // From abroad: a line from the aircraft to the first point we know.
+  const first = points[0];
+  if (beforeStart && first && points.length > 1 && distanceNm(position, first.position) > JOIN.unknownNm && course(first) <= 90) {
+    return { ahead: points, reason: trackDeg !== null && course(first) <= JOIN.directDeg ? null : `Route not known before ${first.name}` };
+  }
 
   const direct = later.find(({ p }) => trackDeg !== null && course(p) <= JOIN.directDeg);
   if (direct) {
@@ -254,7 +262,7 @@ export function predict(
 
 /**
  * Predict a flight still on the ground, from a wheels-up time. Never a gate time.
- * Needs the departure airport, so it returns null for airports outside US data.
+ * Needs to know where it starts, so it returns null if the airport is in no list.
  */
 export function predictFromTakeoff(
   plan: { aircraftType: string; cruiseTasKt: number | null; cruiseAltitudeFt: number | null },
@@ -266,10 +274,12 @@ export function predictFromTakeoff(
   wheelsUp: Sec,
   everyNm = Infinity,
 ): Prediction | null {
-  if (route.startsLate || route.points.length < 2) return null;
+  const points = route.startsLate && route.origin ? [route.origin, ...route.points] : route.points;
+  if ((route.startsLate && !route.origin) || points.length < 2) return null;
   const perf = performanceFor(plan.aircraftType, data);
   const { profile } = perf;
   const reasons = [...route.notes];
+  if (route.startsLate) reasons.push(`Route not known before ${route.points[0]?.name ?? ''}`);
   if (!perf.known) reasons.push(plan.aircraftType ? `Unknown type ${plan.aircraftType}` : 'No aircraft type');
   const cruiseTasKt = inRange(plan.cruiseTasKt, profile.tasRangeKt) ? plan.cruiseTasKt : profile.cruiseTasKt;
   const state: FlightState = {
@@ -283,7 +293,7 @@ export function predictFromTakeoff(
     speedRatio: 1,
     speedFactor: 1,
   };
-  const { crossings, usedStillAir } = flyAll(densify(route.points, everyNm), state, perf, data, fieldFt, weather.at);
+  const { crossings, usedStillAir } = flyAll(densify(points, everyNm), state, perf, data, fieldFt, weather.at);
   reasons.push(...weatherReasons(weather, usedStillAir, wheelsUp));
   return { crossings, distanceNm: crossings.at(-1)?.distanceNm ?? 0, reasons };
 }

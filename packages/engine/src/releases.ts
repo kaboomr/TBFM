@@ -49,6 +49,8 @@ export interface FlowFlight {
   home: LatLon | null;
   goal: LatLon | null;
   airborne: boolean;
+  /** On the ground: the SID branch its path uses, if the runway makes a difference. */
+  sid?: { code: string; runways: string[] };
   /** On the ground and rolling. */
   moving: boolean;
   /** Missing from the feed for now. */

@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { placeText, type AirborneRow, type AirportConfig, type DepartureRow, type FlowRule, type Neighbour, type RowCrossing } from '@tbfm/engine';
+import { DepartureRunways } from './DepartureRunways.tsx';
 import { FlowForm } from './FlowForm.tsx';
 import { FlowMap } from './FlowMap.tsx';
 import { delay, nextTime, utc, utcSeconds } from './format.ts';
@@ -11,6 +12,9 @@ import { useNow, type FeedState } from './useFeed.ts';
 import { ALL, blankRule, type Flows, type Given, type Preset } from './useFlows.ts';
 import { logTime } from './useMetering.ts';
 import type { NavState } from './useNav.ts';
+
+/** A time that fits this soon after the one asked for is given without a question. */
+const NUDGE_SEC = 5;
 
 const sentence = (r: FlowRule): string => {
   const use = r.centers.length === 0 ? '' : ` ${r.centerUse === 'departs' ? 'leaving from' : r.centerUse === 'transits' ? 'crossing' : 'leaving from or crossing'} ${r.centers.join(', ')},`;
@@ -80,6 +84,13 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
   const place = (d: DepartureRow, at: number): void => {
     if (flows.flow.issued[d.id]?.at === at) return;
     const found = tryMove(d.id, at);
+    // The edges of the green are worked out from one path for all times, so they can be a second or two out.
+    const next = found?.row?.release;
+    if (found?.row && !found.exact && next != null && next > at && next - at <= NUDGE_SEC && found.moved.length === 0) {
+      give(d, found.row, next);
+      if (d.stage !== 'issued') setOpenId(null);
+      return;
+    }
     if (!found?.exact || !found.row) {
       setDone(null);
       setAsked({ id: d.id, at });
@@ -219,6 +230,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
             {active.length > 1 && (
               <label className="pick">Flow on the timeline and map<select value={shown.id} onChange={(e) => setShownId(e.target.value)}>{active.map((r) => <option key={r.id} value={r.id}>{r.name} ({busy(r)})</option>)}</select></label>
             )}
+            {nav.nav && <DepartureRunways airports={airport === ALL ? airportsOf.map(([a]) => a) : airport === undefined ? [] : [airport]} flows={flows} nav={nav.nav} />}
             <StreamTimeline
               key={shown.id} plan={flows.ladder ?? plan} airport={airport} airports={airportsOf} onAirport={setHomeId} waiting={waiting} rule={shown} now={now} chosen={openId}
               fitFor={flows.fitFor} onChoose={(id) => setOpenId(openId === id ? null : id)} onPlace={place}
@@ -409,6 +421,7 @@ function Next({ d, flows, now }: { d: DepartureRow; flows: Flows; now: number })
 function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Flows; now: number; nameOf: (id: string) => string; onMove: (d: DepartureRow, wheelsUp: number) => void }) {
   const control = flows.flow.controls[d.id] ?? {};
   const { fitFor } = flows;
+  const sid = flows.flights.find((f) => f.id === d.id)?.sid;
   const gaps = useMemo(() => fitFor(d.id)?.ranges ?? [], [fitFor, d.id]);
   const [ready, setReady] = useState('');
   const [hold, setHold] = useState('');
@@ -424,6 +437,7 @@ function Details({ d, flows, now, nameOf, onMove }: { d: DepartureRow; flows: Fl
       {d.problems.map((p) => <p key={p}>{p}.</p>)}
       {d.cautions.map((c) => <p key={c.rule + c.id} className="caution">{c.text}. Include or exclude it under “Might be in a flow”.</p>)}
       {d.landing && <p>Landing time held at {d.arrival}: {utcSeconds(d.landing.at)} on runway {d.landing.runway}.</p>}
+      {sid && <p>Path flown: {sid.code} from runway {sid.runways.join(' or ')}.</p>}
       {d.crossings.flatMap((c) => ([['behind', c.ahead], ['ahead of', c.behind]] as const).flatMap(([side, n]) => (n ? [
         <p key={c.rule + side}>{nameOf(c.rule)}: {n.nm.toFixed(1)} nm ({delay(n.sec)}) {side} {n.callsign}. Tightest {where(n)}, {n.spareSec < -1 ? `${delay(-n.spareSec)} short` : `with ${delay(Math.max(0, n.spareSec))} to spare`}.</p>,
       ] : [])))}

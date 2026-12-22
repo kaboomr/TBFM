@@ -61,7 +61,8 @@ written as fix, radial and distance: `MCN032120` is 120 nm from MCN on the 032 r
 | Winds | Real forecast. A pilot's simulator may use other weather, or none |
 | Winds outside North America | Not covered. The present groundspeed is kept, and the flight is marked |
 | Wind more than 12 hours ahead | The last forecast hour is used |
-| Routes outside the US | FAA data only, so the route starts at the first point it knows |
+| Routes outside the US | FAA data only, so it is a straight line to the first point it knows, or from the last. See [flows.md](flows.md) |
+| The first miles of a SID | For flows, by the runways in use. The Arrivals page still uses only the part all runways share |
 | VATSIM altitude | Taken as pressure altitude |
 | Step climbs, reduced speed by ATC, holding | Not modelled |
 

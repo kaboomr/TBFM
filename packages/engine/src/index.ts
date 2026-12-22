@@ -22,6 +22,7 @@ export * from './airspace.ts';
 export * from './motion.ts';
 export * from './flows.ts';
 export * from './releases.ts';
+export * from './departures.ts';
 export * from './flowFlights.ts';
 export * from './flowCheck.ts';
 export * from './views.ts';
