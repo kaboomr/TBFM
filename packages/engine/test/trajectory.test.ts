@@ -209,5 +209,5 @@ describe('predict', () => {
       expect(x.crossings.at(-1)?.name).toBe('KDFW');
       expect(x.distanceNm).toBeGreaterThanOrEqual(distanceNm(t.report.position, route.points.at(-1)?.position ?? ORIGIN) - 0.01);
     }
-  });
+  }, 60_000); // GitHub's machines can take twice as long as usual
 });
