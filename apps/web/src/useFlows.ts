@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import {
-  airborneTime, cancelRelease, checkFlows, directionsKnown, emptyFlowState, flowFlights, issue, planReleases, ruleProblems, setRelease, trackReleases,
-  type AirportConfig, type DepartureRow, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type ReleaseControl, type Route, type TrackerState, type Unclear, type Wake, type Window,
+  airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, flowFlights, issue, planReleases, ruleProblems, setRelease, trackReleases,
+  type AirportConfig, type DepartureRow, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type ReleaseControl, type Route, type TrackerState, type Unclear, type Wake, type Window,
 } from '@tbfm/engine';
 import defaults from '../../../config/flows/defaults.json';
 import examples from '../../../config/flows/ZTL.json';
@@ -18,7 +18,7 @@ const KEEP_SEC = 5 * 60;
 
 export const blankRule = (id: string): FlowRule => ({
   id, name: '', active: false, destinations: [], centers: ['ZTL'], centerUse: 'either', place: { kind: 'fix', fix: '' }, miles: 20, streams: 'one', bandsFt: [],
-  departures: [], lowestFt: null, highestFt: null, types: [], from: null, to: null, extraSec: defaults.extraSec.value, pastNm: defaults.pastNm.value,
+  departures: [], lowestFt: null, highestFt: null, types: [], from: null, to: null, extraSec: defaults.extraSec.value, pastNm: defaults.pastNm.value, assumeNm: defaults.assumeNm.value,
   exempt: [], reason: '', requestedBy: '', providedBy: '',
 });
 
@@ -29,6 +29,8 @@ interface Saved {
   /** Airports whose arrival metering a flow must also meet. */
   metered: string[];
   flow: FlowState;
+  /** Unclear flights a controller has included or excluded. */
+  choices: Record<string, FlowChoice>;
   /** Landing times held for issued releases. */
   landings: Record<string, { at: number; runway: string; release: number }>;
   log: LogEntry[];
@@ -41,18 +43,19 @@ interface State extends Saved {
 type Action =
   | { type: 'update'; flights: FlowFlight[]; now: number }
   | { type: 'set'; change: Partial<Pick<Saved, 'rules' | 'window' | 'taxiMin' | 'metered'>>; text: string }
+  | { type: 'choose'; key: string; choice: FlowChoice | null; text: string }
   | { type: 'flow'; flow: FlowState; text: string; landing?: { id: string; at: number; runway: string; release: number } };
 
 function start(): State {
   const fresh: State = {
-    at: 0, window: WINDOWS[defaults.windows.start] ?? { earlySec: 60, lateSec: 60 }, taxiMin: { default: defaults.taxiMin.value }, metered: [], flow: emptyFlowState(), landings: {}, log: [],
+    at: 0, window: WINDOWS[defaults.windows.start] ?? { earlySec: 60, lateSec: 60 }, taxiMin: { default: defaults.taxiMin.value }, metered: [], choices: {}, flow: emptyFlowState(), landings: {}, log: [],
     rules: (examples.rules as Partial<FlowRule>[]).map((r, i) => ({ ...blankRule(`example-${i + 1}`), ...r })),
   };
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Saved & { version: number; at: number }) | null;
     if (saved?.version !== 1) return fresh;
     const recent = Date.now() / 1000 - saved.at < KEEP_SEC;
-    return { ...fresh, rules: saved.rules, window: saved.window, taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow: saved.flow, landings: saved.landings, log: saved.log }) };
+    return { ...fresh, rules: saved.rules.map((r) => ({ ...blankRule(r.id), ...r })), window: saved.window, taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow: saved.flow, choices: saved.choices ?? {}, landings: saved.landings, log: saved.log }) };
   } catch {
     return fresh;
   }
@@ -68,6 +71,10 @@ function reduce(state: State, action: Action): State {
       return { ...state, at: action.now, flow, log: [...lost, ...state.log] };
     }
     case 'set': return { ...state, ...action.change, log: [{ at: state.at, text: action.text }, ...state.log] };
+    case 'choose': {
+      const others = Object.fromEntries(Object.entries(state.choices).filter(([k]) => k !== action.key));
+      return { ...state, choices: action.choice ? { ...others, [action.key]: action.choice } : others, log: [{ at: state.at, text: action.text }, ...state.log] };
+    }
     case 'flow': {
       const { landing } = action;
       return { ...state, flow: action.flow, log: [{ at: state.at, text: action.text }, ...state.log], landings: landing ? { ...state.landings, [landing.id]: landing } : state.landings };
@@ -87,6 +94,8 @@ export interface Flows extends Saved {
   setWindow: (window: Window, text: string) => void;
   setTaxi: (taxiMin: Record<string, number>, text: string) => void;
   setMetered: (metered: string[], text: string) => void;
+  /** Count an unclear flight, leave it out, or (null) go back to the usual treatment. */
+  choose: (flight: Unclear, choice: FlowChoice | null) => void;
   control: (row: { id: string; callsign: string }, change: { [K in keyof ReleaseControl]?: ReleaseControl[K] | undefined }, text: string) => void;
   give: (row: DepartureRow, at: number) => void;
   cancel: (row: DepartureRow) => void;
@@ -101,7 +110,7 @@ export const useFlowStore = (): FlowStore => useReducer(reduce, undefined, start
 
 /** Flow rules and releases. Runs whichever page is open, so that a release is never left unwatched. */
 export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { nav, winds }: NavState, kept: Record<string, Kept>, airports: AirportConfig[]): Flows {
-  const { rules, flow, window, taxiMin, metered, landings } = state;
+  const { rules, flow, window, taxiMin, metered, landings, choices } = state;
   const now = tracker.publishedAt;
   const settled = useMemo(() => directionsKnown(tracker), [tracker]);
   const ready = nav !== null && now > 0 && settled;
@@ -128,8 +137,8 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
     if (!nav || !now) return null;
     // Without its procedures a route would be read wrongly.
     const loaded = use.filter((r) => ruleProblems(r, nav).length === 0 && r.destinations.every((d) => Object.hasOwn(nav.procedures, d) || !d.startsWith('K')));
-    return flowFlights({ tracker, rules: loaded, nav, performance: PERFORMANCE, weather: winds, taxiMin, arrivals: arrivalInputs, keep, routes: routes.cache, now });
-  }, [nav, now, tracker, winds, taxiMin, arrivalInputs, routes]);
+    return flowFlights({ tracker, rules: loaded, nav, performance: PERFORMANCE, weather: winds, taxiMin, arrivals: arrivalInputs, keep, choices, routes: routes.cache, now });
+  }, [nav, now, tracker, winds, taxiMin, arrivalInputs, routes, choices]);
   const active = useMemo(() => rules.filter((r) => r.active), [rules]);
   const traffic = useMemo(() => trafficFor(active, new Set(issuedIds.split(' ').filter(Boolean))), [trafficFor, active, issuedIds]);
 
@@ -179,6 +188,10 @@ export function useFlows([state, dispatch]: FlowStore, tracker: TrackerState, { 
     setWindow: (next, text) => dispatch({ type: 'set', change: { window: next }, text }),
     setTaxi: (next, text) => dispatch({ type: 'set', change: { taxiMin: next }, text }),
     setMetered: (next, text) => dispatch({ type: 'set', change: { metered: next }, text }),
+    choose: (u, choice) => {
+      const flow = rules.find((r) => r.id === u.rule)?.name ?? '';
+      dispatch({ type: 'choose', key: choiceKey(u.rule, u.id), choice, text: `${u.callsign} ${choice === 'include' ? 'included in' : choice === 'exclude' ? 'left out of' : 'no longer decided for'} ${flow}` });
+    },
     control: (row, change, text) => dispatch({ type: 'flow', flow: setRelease(flow, row.id, change), text: `${row.callsign} ${text}` }),
     give: (row, at) => {
       const held = at === row.offer ? row.offerLanding : row.landing;

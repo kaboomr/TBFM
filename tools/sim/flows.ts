@@ -13,7 +13,7 @@ export { T0, WAKE };
 export const rule = (over: Partial<FlowRule> = {}): FlowRule => ({
   id: 'r1', name: 'Test flow', active: true, destinations: ['KCLT'], centers: [], centerUse: 'either', place: { kind: 'fix', fix: 'JONZE' },
   miles: 20, streams: 'one', bandsFt: [], departures: [], lowestFt: null, highestFt: null, types: [], from: null, to: null,
-  extraSec: 0, pastNm: 0, exempt: [], reason: '', requestedBy: '', providedBy: '', ...over,
+  extraSec: 0, pastNm: 0, assumeNm: 10, exempt: [], reason: '', requestedBy: '', providedBy: '', ...over,
 });
 
 export const flowContext = (rules: FlowRule[], now: Sec = T0, over: Partial<FlowContext> = {}): FlowContext => ({
@@ -64,7 +64,7 @@ export function toy({ id, kt = 450, crosses, from, rules = ['r1'], cwt = 'F' }: 
   const start = T0 + (crosses ?? 0) - (plain.time[at] ?? 0);
   return {
     id, callsign: id, cwt, departure: from?.name ?? 'KFAR', arrival: 'KCLT', home: from?.at ?? null, goal: null, airborne: !from, moving: false, lost: false, slowestAt: null,
-    matches: rules.map((r) => ({ rule: r, nm, position: FIX, at: 0, altitudeFt: 35000, groundspeedKt: plain.kt[at] ?? 0, streams: ['all'], exempt: false, why: [] })),
+    matches: rules.map((r) => ({ rule: r, nm, position: FIX, at: 0, altitudeFt: 35000, groundspeedKt: plain.kt[at] ?? 0, streams: ['all'], exempt: false, assumed: false, why: [] })), perhaps: [],
     path: (takeoff) => moved(from ? takeoff : start),
   };
 }
@@ -164,7 +164,7 @@ export function real(r: Real, rules: FlowRule[], now: Sec): FlowFlight | null {
   const first = matches[0];
   return {
     id: r.id, callsign: r.id, cwt: type?.[2] ?? null, departure: r.departure, arrival: plan.arrival, home, goal: airportPosition(NAV, plan.arrival),
-    airborne: r.tookOff !== undefined, moving: false, lost: false, matches, path, slowestAt: first ? now + (timeAt(seen, first.nm) - now) / 0.9 : null,
+    airborne: r.tookOff !== undefined, moving: false, lost: false, matches, perhaps: [], path, slowestAt: first ? now + (timeAt(seen, first.nm) - now) / 0.9 : null,
   };
 }
 /** Seconds after takeoff that a route reaches the first place of a rule. */

@@ -1,6 +1,7 @@
 {
   "taxiMin": { "value": 10, "label": "ASSUMPTION", "source": "Ours, a guess for every airport. Replace with measured taxi times" },
   "extraSec": { "value": 20, "label": "ASSUMPTION", "source": "Provisional, the same as for arrivals. Revisit when ETA errors are measured" },
+  "assumeNm": { "value": 10, "label": "PROVISIONAL", "source": "Asked for by the user. An unclear flight in the air that passes this close to the place has space kept for it until a controller decides" },
   "pastNm": { "value": 50, "label": "ASSUMPTION", "source": "Ours. How far past the place a faster follower must still be spaced" },
   "windows": {
     "label": "ASSUMPTION",

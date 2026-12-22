@@ -48,6 +48,8 @@ export interface FlowFlight {
   /** Missing from the feed for now. */
   lost: boolean;
   matches: FlowMatch[];
+  /** Flows it might be in, but no space is kept. Releases it could conflict with carry a warning. */
+  perhaps: FlowMatch[];
   /** Predicted path. `takeoff` is wheels-up, and is ignored once airborne. */
   path: (takeoff: Sec) => Motion;
   /** Times at a metered destination for that takeoff. Only set if arrivals are metered there. */
@@ -158,6 +160,15 @@ export interface DepartureRow {
   /** Landing time held at a metered destination. */
   landing: { runway: string; at: Sec } | null;
   problems: string[];
+  /** Unclear flights that no space is kept for, and that this release could conflict with. */
+  cautions: Caution[];
+}
+
+export interface Caution {
+  id: string;
+  callsign: string;
+  rule: string;
+  text: string;
 }
 
 export interface AirborneRow {
@@ -166,6 +177,8 @@ export interface AirborneRow {
   departure: string;
   arrival: string;
   lost: boolean;
+  /** Unclear, and space is kept for it until a controller decides. */
+  assumed: boolean;
   crossings: RowCrossing[];
   /** Set for a flight that had a release. */
   released: Issued | null;
@@ -374,7 +387,7 @@ class Planner {
 const shifted = (f: Arriving, sec: number): Arriving =>
   sec === 0 ? f : { ...f, options: f.options.map((o) => ({ ...o, stops: o.stops.map((s) => ({ ...s, eta: s.eta + sec })) })) };
 
-interface Outcome extends Omit<DepartureRow, 'crossings' | 'openings'> {
+interface Outcome extends Omit<DepartureRow, 'crossings' | 'openings' | 'cautions'> {
   placed: Placed | null;
   openings: Range[];
 }
@@ -398,7 +411,7 @@ function neighbours(planner: Planner, me: Placed, rule: FlowRule, match: FlowMat
     const [lead, trail, leadNm, trailNm, leadAt] = leads ? [other.p, me, other.m.nm, match.nm, other.at] : [me, other.p, match.nm, other.m.nm, mine];
     const short = planner.short(rule, lead, trail, leadNm, trailNm);
     return {
-      id: other.p.flight.id, callsign: other.p.flight.callsign, sec: Math.round(Math.abs(mine - other.at)),
+      id: other.p.flight.id, callsign: nameOf(other.p.flight) ?? '', sec: Math.round(Math.abs(mine - other.at)),
       nm: trailNm - distanceAt(trail.motion, leadAt), spareSec: Math.floor(-short.sec), spareNm: trailNm - short.nm,
     };
   };
@@ -410,6 +423,38 @@ function crossingsOf(planner: Planner, me: Placed, delaySec: number): RowCrossin
     const at = timeAt(me.motion, match.nm);
     return { rule: rule.id, at, earliest: at - delaySec, groundspeedKt: match.groundspeedKt, altitudeFt: match.altitudeFt, ...neighbours(planner, me, rule, match) };
   });
+}
+
+const assumed = (f: FlowFlight): boolean => f.matches.length > 0 && f.matches.every((m) => m.assumed);
+const nameOf = (f: FlowFlight | undefined): string | undefined => (f && assumed(f) ? `${f.callsign} (assumed)` : f?.callsign);
+const clock = (t: Sec): string => {
+  const s = ((Math.floor(t) % 86_400) + 86_400) % 86_400;
+  return [s / 3600, (s / 60) % 60, s % 60].map((n) => String(Math.floor(n)).padStart(2, '0')).join(':');
+};
+
+/**
+ * Unclear flights that would be too close to a release if they belong to its flow. No space is
+ * kept for them, so the controller must decide. One in the air is taken as predicted. One on the
+ * ground may take off at any time from its earliest, so the times that would conflict are given. Ours.
+ */
+function cautionsOf(planner: Planner, me: Placed, all: FlowFlight[], earliest: (f: FlowFlight) => Sec): Caution[] {
+  const out: Caution[] = [];
+  for (const { rule, match } of planner.matchesOf(me.flight)) {
+    for (const f of all) {
+      const maybe = f.perhaps.find((m) => m.rule === rule.id);
+      if (!maybe || f.id === me.flight.id || match.exempt || !maybe.streams.some((s) => match.streams.includes(s))) continue;
+      const from = f.airborne ? planner.ctx.now : earliest(f);
+      const other: Placed = { flight: f, motion: f.path(from), window: AIRBORNE, takeoff: null, fixed: true };
+      const behind = Math.ceil(planner.short(rule, other, me, maybe.nm, match.nm).sec + me.window.earlySec);
+      const ahead = Math.ceil(planner.short(rule, me, other, match.nm, maybe.nm).sec + me.window.lateSec);
+      if (f.airborne) {
+        if (behind > 0 && ahead > 0) out.push({ id: f.id, callsign: f.callsign, rule: rule.id, text: `${f.callsign} might be in this flow, and would be ${Math.min(behind, ahead)} s too close` });
+      } else if (ahead > 0) {
+        out.push({ id: f.id, callsign: f.callsign, rule: rule.id, text: `${f.callsign} might be in this flow, and would be too close if it takes off from ${clock(Math.max(from, from - behind))} to ${clock(from + ahead)}` });
+      }
+    }
+  }
+  return out;
 }
 
 /** Airborne pairs that will be too close if nothing changes. Never hidden (PROMPT.md, release algorithm step 2). */
@@ -435,7 +480,7 @@ function closePairs(planner: Planner): TooClose[] {
         const { slowestAt } = trail.p.flight;
         const kt = (sec: number): number => Math.round((3600 * trail.match.nm) / sec);
         out.push({
-          rule: rule.id, lead: { id: lead.p.flight.id, callsign: lead.p.flight.callsign }, trail: { id: trail.p.flight.id, callsign: trail.p.flight.callsign },
+          rule: rule.id, lead: { id: lead.p.flight.id, callsign: nameOf(lead.p.flight) ?? '' }, trail: { id: trail.p.flight.id, callsign: nameOf(trail.p.flight) ?? '' },
           sec: Math.round(trail.at - lead.at), nm: trail.match.nm - distanceAt(trail.p.motion, lead.at), loseSec: Math.ceil(lose),
           slowTo: togo > 0 && slowestAt !== null && trail.at + lose <= slowestAt ? { fromKt: kt(togo), toKt: kt(togo + lose) } : null,
         });
@@ -520,7 +565,7 @@ export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowConte
       id: f.id, callsign: f.callsign, departure: f.departure, arrival: f.arrival, window,
       stage: w.ready ? (w.exempt ? 'exempt' : 'ready') : 'notReady',
       earliest: w.from, release: found?.at ?? null,
-      why: found && found.at > w.from && found.why ? [found.why.rule, planner.placed.find((p) => p.flight.id === other)?.flight.callsign ?? other].filter(Boolean).join(' ') : null,
+      why: found && found.at > w.from && found.why ? [found.why.rule, nameOf(planner.placed.find((p) => p.flight.id === other)?.flight) ?? other].filter(Boolean).join(' ') : null,
       safe: null, holds: 'yes', offer: null, offerLanding: null, missedAt: state.missed[f.id] ?? null, openings: found?.openings ?? [],
       landing: landingOf(landing),
       problems: found ? [] : ['No time can be found that keeps every rule'],
@@ -531,12 +576,12 @@ export function planReleases(state: FlowState, all: FlowFlight[], ctx: FlowConte
   for (const p of planner.placed) if (!p.flight.airborne && state.issued[p.flight.id]) rows.push(recheck(planner, p));
 
   const departures = rows
-    .map(({ placed, ...row }): DepartureRow => ({ ...row, crossings: placed ? crossingsOf(planner, placed, (row.release ?? row.earliest) - row.earliest) : [] }))
+    .map(({ placed, ...row }): DepartureRow => ({ ...row, crossings: placed ? crossingsOf(planner, placed, (row.release ?? row.earliest) - row.earliest) : [], cautions: placed ? cautionsOf(planner, placed, all, (f) => readiness(f).from) : [] }))
     .sort((a, b) => (a.release ?? Infinity) - (b.release ?? Infinity) || byText(a.id, b.id));
   const airborne = planner.placed
     .filter((p) => p.flight.airborne)
     .map((p): AirborneRow => ({
-      id: p.flight.id, callsign: p.flight.callsign, departure: p.flight.departure, arrival: p.flight.arrival, lost: p.flight.lost,
+      id: p.flight.id, callsign: p.flight.callsign, departure: p.flight.departure, arrival: p.flight.arrival, lost: p.flight.lost, assumed: assumed(p.flight),
       released: state.issued[p.flight.id] ?? null, sta: state.controls[p.flight.id]?.sta?.at ?? null, crossings: crossingsOf(planner, p, 0),
     }))
     .sort((a, b) => (a.crossings[0]?.at ?? 0) - (b.crossings[0]?.at ?? 0) || byText(a.id, b.id));
@@ -558,7 +603,7 @@ function recheck(planner: Planner, p: Placed): Outcome {
   if (!safe) {
     for (const r of rules) {
       if (!(r.after < at && at < r.before)) continue;
-      const other = planner.placed.find((x) => x.flight.id === r.otherId)?.flight.callsign ?? r.otherId ?? '';
+      const other = nameOf(planner.placed.find((x) => x.flight.id === r.otherId)?.flight) ?? r.otherId ?? '';
       const [after, before] = [at - r.after, r.before - at];
       problems.push(before <= after ? `Too close behind ${other}: ${Math.ceil(before)} s short` : `Too close ahead of ${other}: ${Math.ceil(after)} s short`);
     }

@@ -521,3 +521,12 @@ Chosen while building milestone 5, without asking. Say if you want any changed:
 | A release counts as missed 1 minute after its window | The feed updates every 15 s, so a takeoff shows late |
 | A flight that seems to skip a filed fix is listed as unclear | It must not disappear from a flow because of our guess |
 | No times until flights have been seen twice | Before that, a full stream can look empty |
+
+Changed after review of milestone 5:
+
+| Topic | Decision |
+|---|---|
+| Unclear flights in the air | Space is kept within 10 nm of the place (adjustable) until a controller includes or excludes them |
+| Unclear flights that no space is kept for | A warning on each release they could conflict with |
+| A fix name with more than one place | The controller chooses. It is never picked silently |
+| Miles in trail | Can be changed while the flow runs. Issued times stay |

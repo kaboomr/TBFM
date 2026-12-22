@@ -16,6 +16,7 @@ const sentence = (r: FlowRule): string => {
 };
 
 const gapText = (n: Neighbour | null): ReactNode => (n ? <>{n.nm.toFixed(0)} nm, {(n.sec / 60).toFixed(1)} min<br /><small>{n.callsign}</small></> : '–');
+const UNCLEAR = { assumed: 'Space kept (assumed)', open: 'No space kept', included: 'Included by you', excluded: 'Excluded by you' } as const;
 const same = (a: Window, b: Window): boolean => a.earlySec === b.earlySec && a.lateSec === b.lateSec;
 
 /** Flow rules, releases and the overhead stream. A working list for milestone 5. The timelines and map come in milestone 6. */
@@ -93,13 +94,14 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
               <span><b>{r.name}</b>. {sentence(r)}{r.id.startsWith('example') ? ' (example, not a real restriction)' : ''}{r.reason ? `. ${r.reason}` : ''}</span>
             </label>
             <span className="row">
+              <MilesInput key={r.miles} rule={r} onSet={(miles) => flows.setRules(rules.map((x) => (x.id === r.id ? { ...x, miles } : x)), `${r.name}: ${miles} miles in trail`)} />
               <button type="button" onClick={() => setEditing(r)}>Edit {r.name}</button>
               {!r.active && <button type="button" onClick={() => flows.setRules(rules.filter((x) => x.id !== r.id), `${r.name}: deleted`)}>Delete</button>}
             </span>
           </div>
         ))}
         {editing ? (
-          <FlowForm key={editing.id} rule={editing} flows={flows} now={now} onDraft={onDraft} onSave={save} onCancel={() => setEditing(null)} />
+          <FlowForm key={editing.id} rule={editing} flows={flows} nav={nav.nav} now={now} onDraft={onDraft} onSave={save} onCancel={() => setEditing(null)} />
         ) : (
           <div className="row"><button type="button" onClick={() => setEditing(blankRule(`flow-${Math.round(now * 1000)}`))}>New flow</button></div>
         )}
@@ -154,7 +156,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                         <tr className={d.holds === 'yes' ? '' : 'broken'}>
                           <td><button type="button" className="open" aria-expanded={openId === d.id} onClick={() => setOpenId(openId === d.id ? null : d.id)}><b>{d.callsign}</b></button></td>
                           <td>{d.departure}<br />{d.arrival}</td>
-                          <td className="state">{stateText(d)}</td>
+                          <td className="state">{stateText(d)}{d.cautions.length > 0 && <div className="caution">Check {[...new Set(d.cautions.map((c) => c.callsign))].join(', ')}: might conflict</div>}</td>
                           <td className="num">
                             {d.release === null ? 'none' : d.stage === 'notReady' ? <>next {utcSeconds(d.release)}<br /><small>not held</small></> : (
                               <><b>{utcSeconds(d.release)}</b><br /><small>{utcSeconds(d.release - d.window.earlySec)} to {utcSeconds(d.release + d.window.lateSec)}</small></>
@@ -182,7 +184,7 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
                   <tbody>
                     {airborne.map((f) => (
                       <tr key={f.id} className={plan.tooClose.some((t) => t.trail.id === f.id) ? 'broken' : ''}>
-                        <td><b>{f.callsign}</b></td><td>{f.departure}</td><td>{f.arrival}</td>
+                        <td><b>{f.callsign}</b>{f.assumed && <><br /><small>assumed</small></>}</td><td>{f.departure}</td><td>{f.arrival}</td>
                         <Crossings list={f.crossings} nameOf={nameOf} />
                         <td className="notes">
                           {airborneNotes(f)}{' '}
@@ -206,11 +208,28 @@ export function FlowsPage({ feed, nav, flows, airports, onDraft, tabs }: {
       {unclear.length > 0 && (
         <section>
           <h2>Might be in a flow <span className="count">{unclear.length}</span></h2>
-          <p className="hint">These are not counted in the spacing above. Check them yourself.</p>
+          <p className="hint">
+            Space is kept for those in the air that should pass close to the place, until you decide. They are marked <b>assumed</b>.
+            No space is kept for the rest, but a release they could conflict with has a warning.
+          </p>
           <div className="scroll">
             <table>
-              <thead><tr className="plain"><th>Callsign</th><th>From</th><th>To</th><th>Flow</th><th>Why it is not clear</th></tr></thead>
-              <tbody>{unclear.map((u) => <tr key={u.id + u.rule + u.reason}><td><b>{u.callsign}</b></td><td>{u.departure}</td><td>{u.arrival}</td><td>{nameOf(u.rule)}</td><td className="notes">{u.reason}</td></tr>)}</tbody>
+              <thead><tr className="plain"><th>Callsign</th><th>From, to</th><th>Flow</th><th>Now</th><th>Decide</th><th>Why it is not clear</th></tr></thead>
+              <tbody>
+                {unclear.map((u) => (
+                  <tr key={u.id + u.rule}>
+                    <td><b>{u.callsign}</b></td><td>{u.departure} {u.arrival}</td><td>{nameOf(u.rule)}</td>
+                    <td className="state">{UNCLEAR[u.status]}</td>
+                    <td>
+                      <span className="row tight">
+                        <button type="button" aria-pressed={u.status === 'included'} disabled={!u.canInclude} title={u.canInclude ? undefined : 'It has no predicted path past the place'} onClick={() => flows.choose(u, u.status === 'included' ? null : 'include')}>Include</button>
+                        <button type="button" aria-pressed={u.status === 'excluded'} onClick={() => flows.choose(u, u.status === 'excluded' ? null : 'exclude')}>Exclude</button>
+                      </span>
+                    </td>
+                    <td className="notes">{u.reason}{u.airborne ? '' : '. On the ground'}{u.canInclude ? '' : '. No predicted path past the place, so space cannot be kept'}</td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
         </section>
@@ -268,6 +287,19 @@ function Crossings({ list, nameOf }: { list: RowCrossing[]; nameOf: (id: string)
   );
 }
 
+/** Change the miles while the flow runs. Issued times stay, and those that no longer fit are listed at the top. */
+function MilesInput({ rule, onSet }: { rule: FlowRule; onSet: (miles: number) => void }) {
+  const [text, setText] = useState(String(rule.miles));
+  const miles = Number(text);
+  const ok = miles > 0 && miles <= 200;
+  return (
+    <form className="row tight" onSubmit={(e) => { e.preventDefault(); if (ok) onSet(miles); }}>
+      <label className="check">Miles<input type="number" min={1} max={200} step="any" value={text} aria-label={`Miles in trail for ${rule.name}`} onChange={(e) => setText(e.target.value)} /></label>
+      {text !== String(rule.miles) && <button type="submit" disabled={!ok}>Set</button>}
+    </form>
+  );
+}
+
 /** The one or two buttons a controller needs next. */
 function Next({ d, flows, now }: { d: DepartureRow; flows: Flows; now: number }) {
   const button = (text: string, act: () => void): ReactNode => <button type="button" onClick={act}>{text}</button>;
@@ -295,6 +327,7 @@ function Details({ d, flows, now, nameOf }: { d: DepartureRow; flows: Flows; now
     <>
       {d.why && <p>Not earlier because: {d.why}.</p>}
       {d.problems.map((p) => <p key={p}>{p}.</p>)}
+      {d.cautions.map((c) => <p key={c.rule + c.id} className="caution">{c.text}. Include or exclude it under “Might be in a flow”.</p>)}
       {d.landing && <p>Landing time held at {d.arrival}: {utcSeconds(d.landing.at)} on runway {d.landing.runway}.</p>}
       {d.crossings.flatMap((c) => ([['behind', c.ahead], ['ahead of', c.behind]] as const).flatMap(([side, n]) => (n ? [
         <p key={c.rule + side}>{nameOf(c.rule)}: {n.nm.toFixed(1)} nm ({delay(n.sec)}) {side} {n.callsign}. Tightest {where(n)}, with {delay(n.spareSec)} to spare.</p>,

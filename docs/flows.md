@@ -18,7 +18,24 @@ might belong, but are not clear, are listed apart:
 - The flight filed over the place but seems to be heading for a later fix.
 - The departure airport is not in the FAA data, or the flight is on the ground elsewhere.
 
-Unclear flights are **not** counted in the spacing. Check them yourself.
+### Unclear flights
+
+Each one has **Include** and **Exclude** buttons. Press the same button again to undo. Until you choose:
+
+| Flight | What happens |
+|---|---|
+| In the air, and predicted to pass within 10 nm of the place at an altitude the flow covers | Space is kept for it. It is marked **assumed** wherever it is named. The 10 nm can be changed for each flow |
+| Any other, in the air or on the ground | No space is kept. A release it could conflict with has a warning that names it |
+| No predicted path past the place | Listed only. Check it yourself |
+
+Space for an unclear flight is kept at the point where its path passes closest to the place. For one on the
+ground, the warning gives the takeoff times that would conflict. A choice belongs to one flow and one
+login. If the pilot reconnects, the flight is unclear again.
+
+### Fix names used twice
+
+35 names in the FAA data stand for more than one place. The form then asks which you mean, with the
+position, the nearest airport and the center. The flow cannot be saved until you choose.
 
 The three ZTL flows in the app are examples we made up. They are not real restrictions.
 
@@ -65,6 +82,11 @@ Open a flight to see where the tightest point is and how much is spare.
   time to lose and about what groundspeed would do it.
 
 There is **no** "ignore changes of 2 minutes or less" rule. At 450 kt, 2 minutes is 15 miles.
+
+## Changing the miles while a flow runs
+
+Use the box beside the flow. Issued releases keep their times. The rest are worked out again. Issued ones
+that no longer fit are listed in red, each with a new time to accept.
 
 ## The release window
 
@@ -136,5 +158,6 @@ angled join the miles depend on whose route they are measured along.
 | Two airports feeding one flow, busy overflights with few gaps, a flight under a flow and KDFW metering | `packages/engine/test/releases.random.test.ts` |
 | Exact fit, one second too small, faster follower, missed release, two rules at once | `packages/engine/test/releases.test.ts` |
 | Earliest time against trying every second | `packages/engine/test/releases.random.test.ts` |
+| Unclear flights, include and exclude, warnings, repeated fix names, changing the miles. Includes a pilot who filed direct and passes about 5 nm from the fix as a departure crosses it | `packages/engine/test/unclear.test.ts` |
 | Which flights match, and why | `packages/engine/test/flows.test.ts` |
 | Flown to the end, with errors | `tools/sim/flowRun.*.test.ts` |

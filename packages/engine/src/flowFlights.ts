@@ -1,5 +1,5 @@
 import { ARRIVALS } from './arrivals.ts';
-import { matchRule, type FlowRule, type FlowSubject } from './flows.ts';
+import { matchRule, type FlowMatch, type FlowRule, type FlowSubject } from './flows.ts';
 import { distanceNm } from './geo.ts';
 import { matchDeparture, type MatchContext } from './match.ts';
 import { motionOf, SHARED, timeAt, type Motion } from './motion.ts';
@@ -22,10 +22,15 @@ export interface FlowInputs {
   arrivals: Record<string, { landings: Landing[]; match: MatchContext }>;
   /** Flights to keep even if no rule covers them any more. */
   keep: Set<string>;
+  /** What a controller has decided about unclear flights, by `choiceKey`. */
+  choices: Record<string, FlowChoice>;
   /** Parsed routes, kept between updates. */
   routes: Map<string, Route>;
   now: Sec;
 }
+
+export type FlowChoice = 'include' | 'exclude';
+export const choiceKey = (rule: string, id: string): string => `${rule} ${id}`;
 
 export interface Unclear {
   id: string;
@@ -34,6 +39,16 @@ export interface Unclear {
   arrival: string;
   rule: string;
   reason: string;
+  airborne: boolean;
+  /**
+   * `assumed`: space is kept for it until a controller decides. `open`: no space is kept, but
+   * releases it could conflict with say so. The other two are a controller's choice.
+   */
+  status: 'assumed' | 'open' | 'included' | 'excluded';
+  /** How far from the place its predicted path passes. Null if it does not come near, or there is no path. */
+  offNm: number | null;
+  /** Without a path past the place there is nothing to keep space for. */
+  canInclude: boolean;
 }
 
 export interface FlowTraffic {
@@ -59,10 +74,13 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
     const home = airportPosition(nav, plan.departure);
     const goal = airportPosition(nav, plan.arrival);
     const type = Object.hasOwn(performance.types, plan.aircraftType) ? performance.types[plan.aircraftType] : undefined;
-    const doubt = (reason: string): void => {
+    const about = { id, callsign, departure: plan.departure, arrival: plan.arrival };
+    /** No path can be predicted, so all we can do is to list it. */
+    const list = (reason: string): void => {
       for (const r of rules) {
         if (r.destinations.includes(plan.arrival) && (r.departures.length === 0 || r.departures.includes(plan.departure))) {
-          unclear.push({ id, callsign, departure: plan.departure, arrival: plan.arrival, rule: r.id, reason });
+          const excluded = input.choices[choiceKey(r.id, id)] === 'exclude';
+          unclear.push({ ...about, rule: r.id, reason, airborne: false, status: excluded ? 'excluded' : 'open', offNm: null, canInclude: false });
         }
       }
     };
@@ -74,7 +92,7 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
     if (!airborne) {
       if (beside(goal) && !beside(home)) continue; // it has arrived
       if (!beside(home)) {
-        doubt(home ? `On the ground, but not at ${plan.departure}` : `${plan.departure || 'Its departure airport'} is not in the FAA data`);
+        list(home ? `On the ground, but not at ${plan.departure}` : `${plan.departure || 'Its departure airport'} is not in the FAA data`);
         continue;
       }
     }
@@ -101,20 +119,37 @@ export function flowFlights(input: FlowInputs): FlowTraffic {
     const usual = now + taxiSec;
     const motion = fly(usual);
     const subject: FlowSubject = { callsign, plan, engine: type?.[0] ?? null, route, motion, airborne };
-    const matches = rules.flatMap((rule) => {
+    const guess = paused ? 'Stopped in flight. Its times are a guess' : track.lostAt !== null ? 'Disconnected. Its times are a guess' : null;
+    const matches: FlowMatch[] = [];
+    const perhaps: FlowMatch[] = [];
+    for (const rule of rules) {
       const result = matchRule(rule, subject, nav);
-      if (result && 'unclear' in result) unclear.push({ id, callsign, departure: plan.departure, arrival: plan.arrival, rule: rule.id, reason: result.unclear });
-      return result && 'match' in result ? [result.match] : [];
-    });
-    if (!motion || (matches.length === 0 && !input.keep.has(id))) continue;
-    if (paused || track.lostAt !== null) doubt(paused ? 'Stopped in flight. Its times are a guess' : 'Disconnected. Its times are a guess');
+      if (!result) continue;
+      const clear = 'match' in result && !guess;
+      if (clear) {
+        matches.push(result.match);
+        continue;
+      }
+      const maybe = 'match' in result ? { ...result.match, offNm: 0 } : result.perhaps;
+      const choice = input.choices[choiceKey(rule.id, id)];
+      const status = choice === 'exclude' ? 'excluded'
+        : choice === 'include' && maybe ? 'included'
+          // Only flights in the air. One on the ground can wait until it is called ready.
+          : airborne && maybe && maybe.offNm <= rule.assumeNm ? 'assumed' : 'open';
+      const reason = 'match' in result ? guess ?? '' : result.unclear;
+      unclear.push({ ...about, rule: rule.id, reason, airborne, status, offNm: maybe?.offNm ?? null, canInclude: maybe !== null });
+      if (maybe && status === 'included') matches.push({ ...maybe, why: [...maybe.why, 'included by you'] });
+      if (maybe && status === 'assumed') matches.push({ ...maybe, assumed: true });
+      if (maybe && status === 'open') perhaps.push(maybe);
+    }
+    if (!motion || (matches.length === 0 && perhaps.length === 0 && !input.keep.has(id))) continue;
 
     const first = matches[0];
     const slow = performanceFor(plan.aircraftType, performance).profile.slowFactor;
     const metered = input.arrivals[plan.arrival];
     flights.push({
       id, callsign, cwt: type?.[2] ?? null, departure: plan.departure, arrival: plan.arrival, home, goal, airborne,
-      moving: !airborne && report.groundspeedKt >= MOVING_KT, lost: track.lostAt !== null, matches,
+      moving: !airborne && report.groundspeedKt >= MOVING_KT, lost: track.lostAt !== null, matches, perhaps,
       path: (takeoff) => fly(takeoff) ?? motion,
       slowestAt: airborne && first ? now + (timeAt(motion, first.nm) - now) / slow : null,
       ...(metered && !airborne && {
