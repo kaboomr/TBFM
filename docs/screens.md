@@ -51,6 +51,8 @@ The same goes for a flight released from another airport. If several airports ha
 - **Green** is every gap the picked flight fits.
 - **All** at the top shows every departure airport together, each flight at its own takeoff time. Airports are not the same
   flying time from the place, so a gap may not line up with a flight released from another airport. The green is still right.
+- Grey flights were released from the same airport but are not in this flow. They only need the runway: one takeoff minimum before and
+  after each, which is a break of 2 to 3 minutes for most types. Until both flights have a runway entered, they count as using the same one.
 - Close to the edge of a gap, the time snaps to the edge, which is as close as the miles allow.
 - A time that breaks the spacing is refused, with the reason and the next time that fits.
 - Gaps start 1 minute from now. Taxi time does not hide any, but you are told if a flight may not be ready that soon.

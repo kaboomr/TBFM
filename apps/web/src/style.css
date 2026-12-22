@@ -184,6 +184,9 @@ svg text { fill: var(--muted); font-size: 11px; text-anchor: middle; }
 .gap { position: absolute; left: 70.5%; font-size: 0.8125rem; line-height: 17px; white-space: nowrap; }
 .cross { stroke: #338ced; stroke-width: 3; }
 .cross.dep { stroke: #e76624; }
+.cross.other { stroke: var(--muted); }
+.key.other { height: 0; width: 18px; border-radius: 0; vertical-align: 4px; border-top: 3px solid var(--muted); }
+.tl.stream .other { position: absolute; left: 38.8%; height: 18px; line-height: 18px; font-size: 0.8125rem; white-space: nowrap; color: var(--muted); pointer-events: none; }
 .cross.assumed, .cross.open { stroke-dasharray: 4 3; }
 .opening { fill: #0aac2333; stroke: #0aac23; cursor: copy; }
 .key.opening { background: #0aac2333; border: 1px solid #0aac23; }

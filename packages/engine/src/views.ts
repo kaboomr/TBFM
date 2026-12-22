@@ -187,6 +187,15 @@ export function streamAt(plan: FlowPlan, rule: FlowRule, window: Window): { flig
 }
 
 
+/** Released from the airport of a ladder, but not in its flow. It still needs the runway. */
+export interface OtherRelease {
+  id: string;
+  callsign: string;
+  departure: string;
+  arrival: string;
+  wheelsUp: Sec;
+}
+
 export interface LadderFlight extends StreamFlight {
   /** Leaves from the airport of this ladder, or any if it is for all, and is still on the ground. */
   own: boolean;
@@ -199,7 +208,7 @@ export interface LadderFlight extends StreamFlight {
  * works in. `flyingSec` is how long a departure takes from wheels-up to the place. With no airport
  * given, departures from everywhere are on it, each at its own takeoff time. Ours.
  */
-export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport: string | null, flyingSec: number): { flights: LadderFlight[]; pairs: (StreamPair & { from: Sec; to: Sec })[] } {
+export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport: string | null, flyingSec: number): { flights: LadderFlight[]; pairs: (StreamPair & { from: Sec; to: Sec })[]; others: OtherRelease[] } {
   const { flights, pairs } = streamAt(plan, rule, window);
   const placed = flights.map((f): LadderFlight => {
     const row = f.airborne ? undefined : plan.departures.find((d) => d.id === f.id);
@@ -207,8 +216,12 @@ export function ladderAt(plan: FlowPlan, rule: FlowRule, window: Window, airport
     return { ...f, own, wheelsUp: own ? (row.release ?? f.at) : f.at - flyingSec };
   }).sort((a, b) => a.wheelsUp - b.wheelsUp || (a.id < b.id ? -1 : 1));
   const at = new Map(placed.map((f) => [f.id, f.wheelsUp]));
+  const here = new Set(airport === null ? placed.flatMap((f) => plan.departures.find((d) => f.own && d.id === f.id)?.departure ?? []) : [airport]);
   return {
     flights: placed,
+    // Without these, the gaps they leave for the runway look like mistakes.
+    others: plan.departures.flatMap((d) => (d.stage === 'issued' && d.release !== null && here.has(d.departure) && !at.has(d.id)
+      ? [{ id: d.id, callsign: d.callsign, departure: d.departure, arrival: d.arrival, wheelsUp: d.release }] : [])).sort((a, b) => a.wheelsUp - b.wheelsUp),
     // From airports at different distances, the one that takes off first may cross second.
     pairs: pairs.map((p) => {
       const [a, b] = [at.get(p.lead.id) ?? 0, at.get(p.trail.id) ?? 0];

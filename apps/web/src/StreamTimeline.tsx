@@ -51,20 +51,24 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
   // Overflights are placed for the picked flight, or else the next one waiting.
   const example = active ?? waiting[0] ?? plan.departures.find(here);
   const flyingSec = example ? flying(example) : 0;
-  const { flights, pairs } = useMemo(() => ladderAt(plan, rule, EXACT, airport === ALL ? null : (airport ?? ''), flyingSec), [plan, rule, airport, flyingSec]);
+  const { flights, pairs, others } = useMemo(() => ladderAt(plan, rule, EXACT, airport === ALL ? null : (airport ?? ''), flyingSec), [plan, rule, airport, flyingSec]);
   const end = now + minutes * 60;
   const shown = flights.filter((f) => f.wheelsUp <= end && f.wheelsUp >= now - 60);
   const air = shown.filter((f) => !f.own);
   const ground = shown.filter((f) => f.own);
+  /** Released here in another flow, or in none now. Only the runway ties them to this one. */
+  const also = others.filter((f) => f.wheelsUp <= end && f.wheelsUp >= now - 60);
+  const right = [...ground, ...also].sort((a, b) => a.wheelsUp - b.wheelsUp);
   const gone = flights.filter((f) => f.wheelsUp < now - 60).length;
   const later = flights.filter((f) => f.wheelsUp > end).length;
   const gaps = pairs.map((p) => ({ ...p, at: (Math.max(p.from, now) + Math.min(p.to, end)) / 2 })).filter((p) => p.to >= now && p.from < end).sort((a, b) => a.at - b.at);
-  const height = Math.max(500, PAIR_PX * (gaps.length + 1), LABEL_PX * (Math.max(air.length, ground.length) + 2)) + BOTTOM;
+  const height = Math.max(500, PAIR_PX * (gaps.length + 1), LABEL_PX * (Math.max(air.length, right.length) + 2)) + BOTTOM;
   const scale = (height - BOTTOM - 10) / (minutes * 60);
   const y = (t: number): number => height - BOTTOM - (Math.max(t, now) - now) * scale;
   const labels = (times: number[], gap: number): number[] => spread(times.map((t) => -y(t)), gap, BOTTOM + gap / 2 - height, -gap / 2).map((v) => -v);
   const airAt = labels(air.map((f) => f.wheelsUp), LABEL_PX);
-  const groundAt = labels(ground.map((f) => f.wheelsUp), LABEL_PX);
+  const rightAt = labels(right.map((f) => f.wheelsUp), LABEL_PX);
+  const labelY = (f: { id: string }): number => rightAt[right.findIndex((x) => x.id === f.id)] ?? 0;
   const gapAt = labels(gaps.map((g) => g.at), PAIR_PX);
   const ticks = Array.from({ length: Math.ceil(minutes / 5) + 1 }, (_, i) => (Math.ceil(now / 300) + i) * 300).filter((t) => t <= end);
 
@@ -179,19 +183,19 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
           {ticks.map((t) => <text key={t} x="30.5%" y={y(t) - 3} className="halo">{utc(t)}</text>)}
           <line x1="0" x2="100%" y1={height - BOTTOM} y2={height - BOTTOM} className="now" />
           {air.map((f, i) => <g key={f.id}><line x1="22.5%" x2="25%" y1={airAt[i]} y2={y(f.wheelsUp)} className="lead" /><line x1="25%" x2="36%" y1={y(f.wheelsUp)} y2={y(f.wheelsUp)} className={`cross ${f.assumed ? 'assumed' : ''}`} /></g>)}
-          {ground.map((f, i) => <g key={f.id}><line x1="36%" x2="38.5%" y1={y(f.wheelsUp)} y2={groundAt[i]} className="lead" /><line x1="25%" x2="36%" y1={y(f.wheelsUp)} y2={y(f.wheelsUp)} className="cross dep" /></g>)}
+          {right.map((f) => <g key={f.id}><line x1="36%" x2="38.5%" y1={y(f.wheelsUp)} y2={labelY(f)} className="lead" /><line x1="25%" x2="36%" y1={y(f.wheelsUp)} y2={y(f.wheelsUp)} className={`cross ${'own' in f ? 'dep' : 'other'}`} /></g>)}
           {gaps.map((g, i) => <svg key={g.trail.id} x="68%" className="over"><path d={`M0 ${y(g.from) - 2}h6V${y(Math.min(g.to, end)) + 2}h-6M6 ${y(g.at)}L14 ${gapAt[i] ?? 0}`} className={`bracket ${g.spareSec < -ALERT_SEC ? 'bad' : ''}`} /></svg>)}
           {drag?.moved && active && drag.to !== null && <line x1="20%" x2="100%" y1={y(drag.to)} y2={y(drag.to)} className={`ghost ${fit ? 'ok' : 'bad'}`} />}
         </svg>
         {air.map((f, i) => (
           <span key={f.id} className={`eta ${f.assumed ? 'dim' : ''}`} style={{ top: (airAt[i] ?? 0) - LABEL_PX / 2 }}>{f.callsign}<small>{f.assumed ? ' assumed' : airport === undefined ? '' : f.airborne ? ` over ${utc(f.at)}` : ' released'}</small></span>
         ))}
-        {ground.map((f, i) => {
+        {ground.map((f) => {
           const d = rowOf(f.id);
           if (!d) return null;
           return (
             <button
-              key={f.id} type="button" className={`sta ${chosen === f.id ? 'chosen' : ''}`} style={{ top: (groundAt[i] ?? 0) - LABEL_PX / 2 }} {...grips(d, true)}
+              key={f.id} type="button" className={`sta ${chosen === f.id ? 'chosen' : ''}`} style={{ top: labelY(f) - LABEL_PX / 2 }} {...grips(d, true)}
               aria-label={`${f.callsign} from ${d.departure}, ${d.holds === 'broken' ? 'released, NO LONGER HOLDS' : 'released'}, wheels up ${utcSeconds(d.release ?? 0)}, crosses ${utcSeconds(f.at)}. Arrow keys choose a new time, Enter gives it`}
             >
               <svg className="mark" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1" y="1" width="10" height="10" /></svg>{' '}
@@ -199,6 +203,7 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
             </button>
           );
         })}
+        {also.map((f) => <span key={f.id} className="other" style={{ top: labelY(f) - LABEL_PX / 2 }}>{f.callsign} <small>{utcSeconds(f.wheelsUp)} to {f.arrival}</small></span>)}
         {gaps.map((g, i) => (
           <span key={g.trail.id} className={`gap ${g.spareSec < -ALERT_SEC ? 'bad' : ''}`} style={{ top: (gapAt[i] ?? 0) - PAIR_PX / 2 }}>
             <b>{g.nm.toFixed(0)} nm</b>, needs {g.needNm.toFixed(0)}{g.nowNm !== null && <small> (now {g.nowNm.toFixed(0)})</small>}<br />
@@ -215,7 +220,14 @@ export function StreamTimeline({ plan, airport, airports, onAirport, waiting, ru
       </div></div>
       <p className="hint legend">
         <span><i className="key opening" />Gap the picked flight fits</span>
+        {also.length > 0 && <span><i className="key other" />Released, but not in this flow</span>}
       </p>
+      {also.length > 0 && (
+        <p className="hint">
+          Flights not in this flow only need the runway: one takeoff minimum before and after each. If they use another runway, enter
+          the runway of both flights under their callsigns in the releases list, and the breaks go away. If one is not needed any more, cancel its release there.
+        </p>
+      )}
       <p className="hint">
         {airport === undefined
           ? `No departure is in this flow, so times are those at ${place}.`

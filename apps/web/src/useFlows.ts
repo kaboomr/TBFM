@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer } from 'react';
 import {
-  airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, fitsFor, flowFlights, issue, lineUp, planReleases, ruleProblems, setRelease, stopAndGo, trackReleases, tryMove,
+  airborneTime, cancelRelease, checkFlows, choiceKey, directionsKnown, emptyFlowState, fitsFor, flowFlights, issue, lineUp, planReleases, renamed, ruleProblems, setRelease, stopAndGo, trackReleases, tryMove,
   type AirportConfig, type DepartureRow, type Fit, type FlowChoice, type FlowContext, type FlowFlight, type FlowPlan, type FlowProblem, type FlowRule, type FlowState, type FlowTraffic, type Issued, type MoveTrial, type ReleaseControl, type Route, type StopAndGo, type TrackerState, type Unclear, type Wake, type Window,
 } from '@tbfm/engine';
 import defaults from '../../../config/flows/defaults.json';
@@ -73,7 +73,7 @@ function start(): State {
     const recent = Date.now() / 1000 - saved.at < KEEP_SEC;
     // Older versions kept a release window and extra seconds.
     const flow = { ...saved.flow, issued: Object.fromEntries(Object.entries(saved.flow.issued).map(([id, r]) => [id, { ...r, ...EXACT }])) };
-    return { ...fresh, rules: saved.rules.map((r) => ({ ...blankRule(r.id), ...r, extraSec: defaults.extraSec.value })), center: saved.center ?? 'ZTL', taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow, choices: saved.choices ?? {}, landings: saved.landings, log: saved.log }) };
+    return { ...fresh, rules: saved.rules.map((r) => renamed({ ...blankRule(r.id), ...r, extraSec: defaults.extraSec.value })), center: saved.center ?? 'ZTL', taxiMin: saved.taxiMin, metered: saved.metered, ...(recent && { flow, choices: saved.choices ?? {}, landings: saved.landings, log: saved.log }) };
   } catch {
     return fresh;
   }

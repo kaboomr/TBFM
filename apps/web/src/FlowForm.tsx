@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { placesNamed, placeText, whereIs, type FlowPlace, type FlowRule, type LatLon, type NavData } from '@tbfm/engine';
+import { flowName, placesNamed, whereIs, type FlowPlace, type FlowRule, type LatLon, type NavData } from '@tbfm/engine';
 import { nextTime, utc, utcSeconds } from './format.ts';
 import type { Flows } from './useFlows.ts';
 
@@ -38,8 +38,10 @@ export function FlowForm({ rule, flows, nav, now, onDraft, onSave, onCancel }: {
     : kind === 'line' ? { kind, from: a, to: b, ...(spot(a) && { fromAt: spot(a) as LatLon }), ...(spot(b) && { toAt: spot(b) as LatLon }) } : { kind, leaving: a, entering: b };
   const from = text.from ? nextTime(text.from, now) : null;
   const hundreds = (s: string): number | null => { const n = number(s); return n === null ? null : n * 100; };
+  // A name that only said where the flow was follows it.
+  const typed = text.name.trim() === flowName(rule) ? '' : text.name.trim();
   const draft: FlowRule = {
-    ...rule, name: text.name.trim() || `${words(text.destinations).join(' ')} over ${placeText(place)}`, destinations: words(text.destinations), centers: words(text.centers), centerUse, place,
+    ...rule, name: typed || flowName({ destinations: words(text.destinations), place }), destinations: words(text.destinations), centers: words(text.centers), centerUse, place,
     miles: number(text.miles) ?? 0, streams, bandsFt: words(text.bands).map((x) => Number(x) * 100).filter(Number.isFinite), departures: words(text.departures),
     lowestFt: hundreds(text.lowest), highestFt: hundreds(text.highest), types: words(text.types), from, to: text.to ? nextTime(text.to, from ?? now) : null,
     extraSec: 0, pastNm: number(text.past) ?? 0, assumeNm: number(text.assume) ?? 0, exempt: words(text.exempt), reason: text.reason, requestedBy: text.requestedBy, providedBy: text.providedBy,

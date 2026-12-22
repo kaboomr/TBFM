@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { checkFlows, emptyFlowState, fitsFor, issue, ladderAt, planReleases, setRelease, stopAndGo, trackReleases, tryMove, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
+import { checkFlows, emptyFlowState, fitsFor, issue, ladderAt, planReleases, renamed, setRelease, stopAndGo, trackReleases, tryMove, type DepartureRow, type FlowFlight, type FlowState, type Range } from '../src/index.ts';
 import { flowContext, real, rule, T0, toy, WEST } from '../../../tools/sim/flows.ts';
 
 const window = { earlySec: 60, lateSec: 60 };
@@ -200,6 +200,50 @@ describe('the ladder by wheels-up time', () => {
     expect(pairs).toHaveLength(1);
     expect(pairs[0]).toMatchObject({ from: T0 + 1200, lead: { id: 'D' }, trail: { id: 'O' } });
     expect(pairs[0]?.to).toBeCloseTo(T0 + 5400 - travel, 6);
+  });
+});
+
+describe('releases outside the flow of the ladder', () => {
+  const exact = { earlySec: 0, lateSec: 0 };
+  // Same airport, but going somewhere this flow does not cover. The picked flight is an A319 (F).
+  const mine = { ...toy({ id: 'MINE', from: WEST }), cwt: 'F' };
+  const out = (id: string, cwt: string): FlowFlight => ({ ...toy({ id, from: WEST }), cwt, arrival: 'KXXX', matches: toy({ id, from: WEST }).matches.map((m) => ({ ...m, rule: 'r2' })) });
+  const [b777, b757] = [out('B777', 'B'), out('B757', 'E')];
+  const all = [mine, b777, b757];
+  const both = flowContext([rule()], T0, { window: exact });
+  const two = { ...both, rules: [...both.rules, rule({ id: 'r2' })] };
+  const row = (id: string): DepartureRow => {
+    const found = planReleases(emptyFlowState(), all, two).departures.find((d) => d.id === id);
+    if (!found) throw new Error('no row');
+    return found;
+  };
+  const state = issue(issue(emptyFlowState(), row('B777'), T0 + 1200, exact, T0), row('B757'), T0 + 1800, exact, T0);
+  const breaks = (s: FlowState): number[][] => {
+    const ranges = fitsFor(s, all, both, 'MINE', [exact])[0]?.ranges ?? [];
+    return ranges.slice(1).map(([low], i) => [(ranges[i]?.[1] ?? 0) - T0, low - T0]);
+  };
+
+  test('they only keep the runway: 1 minute before, and 2 after a heavy or 1 after a 757', () => {
+    expect(breaks(state)).toEqual([[1140, 1320], [1740, 1860]]);
+  });
+  test('the ladder shows them, so that the breaks are explained', () => {
+    const { flights, others } = ladderAt(planReleases(state, [b777, b757], both), rule(), exact, 'KWWW', 1000);
+    expect(flights).toEqual([]);
+    expect(others.map((x) => [x.id, x.arrival, x.wheelsUp - T0])).toEqual([['B777', 'KXXX', 1200], ['B757', 'KXXX', 1800]]);
+    expect(ladderAt(planReleases(state, all, both), rule(), exact, 'KEEE', 1000).others).toEqual([]);
+  });
+  test('on another runway they are not in the way', () => {
+    const apart = { ...state, controls: { ...state.controls, MINE: { runway: '24L' }, B777: { runway: '25R' }, B757: { runway: '25R' } } };
+    expect(breaks(apart)).toEqual([]);
+  });
+});
+
+describe('the name of a flow', () => {
+  const place = { kind: 'fix', fix: 'STOKD' } as const;
+  test('follows the destination if it was only named after it', () => {
+    expect(renamed(rule({ name: 'KDFW over BLH', destinations: ['KSFO'], place })).name).toBe('KSFO over STOKD');
+    expect(renamed(rule({ name: 'KSFO over the bay', destinations: ['KSFO'], place })).name).toBe('KSFO over the bay');
+    expect(renamed(rule({ name: 'Evening push', destinations: ['KSFO'], place })).name).toBe('Evening push');
   });
 });
 

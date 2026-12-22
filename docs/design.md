@@ -544,6 +544,8 @@ Chosen while building milestone 6, without asking. Say if you want any changed:
 | Times shown to the second. 10 seconds is an option | The rounding in the FAA overview is from 2015, and we inferred it. Checks always use exact times |
 | Releasing or moving a flight on the ladder happens at once if the time fits, with an Undo for 30 s. Only a time that does not fit asks | Asked for by the user. The message still says to give the pilot the new time |
 | The ladder runs on wheels-up time from one airport, not time over the place | Corrected by the user: a call for release is about when the wheels leave the ground |
+| Releases in other flows are shown in grey, because they block the runway | The breaks they leave looked like mistakes |
+| A flow named after its destination is renamed when that changes | "KDFW over BLH" stayed on a flow to KSFO |
 | Only flying and released flights are on the ladder | Asked for by the user. Slots that are only held can still move |
 | "All" on the ladder shows each departure at its own takeoff time | Asked for by the user. Lining flights up by the place would show times that are not releases |
 | The first load bar is only what is left of the quarter hour | Flights that have landed are gone from the data |

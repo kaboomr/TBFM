@@ -428,3 +428,12 @@ function nearPlace(rule: FlowRule, f: FlowSubject, nav: NavData, doubt: string |
   const text = `Passes ${Math.round(near.offNm)} nm from ${placeName(place)}`;
   return { unclear: doubt ? `${text}. ${doubt}` : text, perhaps };
 }
+
+/** What a flow is called if nobody names it. */
+export const flowName = (r: Pick<FlowRule, 'destinations' | 'place'>): string => `${r.destinations.join(' ')} over ${placeText(r.place)}`;
+
+/** A flow that was named after its destinations and then given others, such as "KDFW over BLH" for flights to KSFO, gets its new name. */
+export function renamed<T extends FlowRule>(r: T): T {
+  const [, to] = /^([A-Z0-9]{4}(?: [A-Z0-9]{4})*) over \S/.exec(r.name) ?? [];
+  return to !== undefined && to !== r.destinations.join(' ') ? { ...r, name: flowName(r) } : r;
+}
