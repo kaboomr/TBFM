@@ -1,0 +1,15 @@
+{
+  "icao": "KDFW",
+  "name": "Dallas-Fort Worth International",
+  "navDataEffective": "2026-12-24",
+  "position": {
+    "value": { "lat": 32.89723305, "lon": -97.03769472 },
+    "label": "DOCUMENTED",
+    "source": "FAA NASR APT_BASE.csv, airport reference point, effective 24 Dec 2026"
+  },
+  "elevationFt": {
+    "value": 606.4,
+    "label": "DOCUMENTED",
+    "source": "FAA NASR APT_BASE.csv, effective 24 Dec 2026"
+  }
+}
