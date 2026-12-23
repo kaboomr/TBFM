@@ -119,3 +119,203 @@ timed 200 ft up. This tests the tool. It says nothing about real accuracy.
 |---|---|---|---|
 | 22 Dec 2026 | both | 15 in 0.1 h | Not enough data |
 | 22 Dec 2026, 13:40 UTC | tuning | 1 KATL landing in 0.7 h | Not enough data |
+| 22 Dec 12:00 to 23 Dec 00:42 UTC | **test** | 684 in 12.7 h | First figures, below |
+
+### 22 December 2026, test set
+
+Measured once, at 01:21 UTC on 23 December, with the code at `bc450f6`. Nothing was changed because of it.
+Recordings: every part made on GitHub, which run without a gap over this period. The recording made alongside them was
+left out. It had stopped several times, and it repeats the same flights under other ids. That choice was made before the run.
+
+Times in seconds. "Typical" means half the errors were smaller. Negative means we predicted too early.
+
+| What | Flights | Typical | 95% within | Worst | Average | Baseline typical |
+|---|---|---|---|---|---|---|
+| Takeoff to a fix 15-40 min away, from the real takeoff | 149 | 76 | 277 | 919 | -59 | 300 |
+| KATL fix, 10 min out | 37 | 41 | 243 | -319 | 2 | 58 |
+| KATL fix, 20 min out | 34 | 64 | 298 | -303 | 2 | 113 |
+| KATL landing, 10 min out | 34 | 317 | 482 | -490 | -245 | 427 |
+| KATL landing, 20 min out | 33 | 310 | 813 | -821 | -302 | 598 |
+| KDFW, everything | 14 or fewer | | | | | Not enough data |
+
+- **20 s extra spacing: not enough data.** 7 pairs at a KATL fix, 19 landing at KATL and 3 at KDFW. It needs 30.
+- **±1 minute: does not cover our own error.** 40.3% of flights crossed within 60 s of the prediction (95% interval 32.7-48.3%,
+  149 flights), and 17.4% within 20 s. This is the error after a real takeoff. Whether pilots can take off
+  within the window was not measured, because nobody was given a release.
+- **Where the model is no better than the baseline:** at the KATL fix 10 minutes out its largest errors are bigger (95% within 243 s
+  against 147 s, RMSE 90 against 84). At 19 minutes its RMSE and worst error are also bigger (222 against 209, 1153 against 949).
+  The typical error is smaller in every row that has a figure.
+- **Landing times are about 5 minutes early.** Expected: this scores the straight line from the last STAR point to the airport,
+  with no vectors. The Arrivals page adds a join onto final, which was not scored.
+- One evening of traffic, not metered, with controllers and pilots changing speeds for their own reasons.
+
+<details>
+<summary>Everything the tool printed</summary>
+
+```text
+Set: test. 12.7 h recorded, 3033 feed copies, 684 flights.
+Errors are predicted minus actual. At least 30 flights are needed for a figure. 4 predictions were not possible.
+
+All flights
+  KATL  fix 35-60 nm out  10 min                 model    typical 41, mean 2, MAE 63, RMSE 90, p95 243, worst -319 s (n=37)
+                                                 baseline typical 58, mean -59, MAE 67, RMSE 84, p95 147, worst -261 s (n=37)
+  KATL  fix 35-60 nm out  19 min                 model    typical 59, mean 34, MAE 109, RMSE 222, p95 308, worst 1153 s (n=35)
+                                                 baseline typical 110, mean -49, MAE 131, RMSE 209, p95 367, worst 949 s (n=35)
+  KATL  fix 35-60 nm out  20 min                 model    typical 64, mean 2, MAE 81, RMSE 109, p95 298, worst -303 s (n=34)
+                                                 baseline typical 113, mean -80, MAE 119, RMSE 150, p95 312, worst -396 s (n=34)
+  KATL  fix 35-60 nm out  40 min                 model    not enough data (n=28)
+  KATL  fix 35-60 nm out  60 min                 model    not enough data (n=24)
+  KATL  landing           10 min                 model    typical 317, mean -245, MAE 253, RMSE 314, p95 482, worst -490 s (n=34)
+                                                 baseline typical 427, mean -380, MAE 380, RMSE 405, p95 540, worst -541 s (n=34)
+  KATL  landing           19 min                 model    typical 323, mean -298, MAE 314, RMSE 384, p95 724, worst -823 s (n=33)
+                                                 baseline typical 583, mean -596, MAE 596, RMSE 614, p95 911, worst -936 s (n=33)
+  KATL  landing           20 min                 model    typical 310, mean -302, MAE 321, RMSE 393, p95 813, worst -821 s (n=33)
+                                                 baseline typical 598, mean -615, MAE 615, RMSE 634, p95 915, worst -1052 s (n=33)
+  KATL  landing           40 min                 model    not enough data (n=29)
+  KATL  landing           60 min                 model    not enough data (n=23)
+  KDFW  fix 35-60 nm out  10 min                 model    not enough data (n=11)
+  KDFW  fix 35-60 nm out  19 min                 model    not enough data (n=12)
+  KDFW  fix 35-60 nm out  20 min                 model    not enough data (n=12)
+  KDFW  fix 35-60 nm out  40 min                 model    not enough data (n=8)
+  KDFW  fix 35-60 nm out  60 min                 model    not enough data (n=6)
+  KDFW  landing           10 min                 model    not enough data (n=14)
+  KDFW  landing           19 min                 model    not enough data (n=13)
+  KDFW  landing           20 min                 model    not enough data (n=13)
+  KDFW  landing           40 min                 model    not enough data (n=12)
+  KDFW  landing           60 min                 model    not enough data (n=9)
+
+By phase when predicted
+  KATL  fix 35-60 nm out  10 min climbing        model    not enough data (n=1)
+  KATL  fix 35-60 nm out  10 min descending      model    not enough data (n=19)
+  KATL  fix 35-60 nm out  10 min level           model    not enough data (n=17)
+  KATL  fix 35-60 nm out  19 min climbing        model    not enough data (n=3)
+  KATL  fix 35-60 nm out  19 min descending      model    not enough data (n=6)
+  KATL  fix 35-60 nm out  19 min level           model    not enough data (n=25)
+  KATL  fix 35-60 nm out  19 min unknown         model    not enough data (n=1)
+  KATL  fix 35-60 nm out  20 min climbing        model    not enough data (n=3)
+  KATL  fix 35-60 nm out  20 min descending      model    not enough data (n=3)
+  KATL  fix 35-60 nm out  20 min level           model    not enough data (n=28)
+  KATL  fix 35-60 nm out  40 min climbing        model    not enough data (n=3)
+  KATL  fix 35-60 nm out  40 min level           model    not enough data (n=25)
+  KATL  fix 35-60 nm out  60 min climbing        model    not enough data (n=8)
+  KATL  fix 35-60 nm out  60 min level           model    not enough data (n=16)
+  KATL  landing           10 min descending      model    not enough data (n=22)
+  KATL  landing           10 min level           model    not enough data (n=12)
+  KATL  landing           19 min descending      model    typical 332, mean -314, MAE 330, RMSE 394, p95 724, worst -823 s (n=30)
+                                                 baseline typical 591, mean -606, MAE 606, RMSE 625, p95 911, worst -936 s (n=30)
+  KATL  landing           19 min level           model    not enough data (n=3)
+  KATL  landing           20 min climbing        model    not enough data (n=1)
+  KATL  landing           20 min descending      model    not enough data (n=29)
+  KATL  landing           20 min level           model    not enough data (n=3)
+  KATL  landing           40 min climbing        model    not enough data (n=2)
+  KATL  landing           40 min descending      model    not enough data (n=3)
+  KATL  landing           40 min level           model    not enough data (n=23)
+  KATL  landing           40 min unknown         model    not enough data (n=1)
+  KATL  landing           60 min climbing        model    not enough data (n=4)
+  KATL  landing           60 min level           model    not enough data (n=19)
+  KDFW  fix 35-60 nm out  10 min descending      model    not enough data (n=8)
+  KDFW  fix 35-60 nm out  10 min level           model    not enough data (n=3)
+  KDFW  fix 35-60 nm out  19 min climbing        model    not enough data (n=1)
+  KDFW  fix 35-60 nm out  19 min level           model    not enough data (n=11)
+  KDFW  fix 35-60 nm out  20 min climbing        model    not enough data (n=1)
+  KDFW  fix 35-60 nm out  20 min level           model    not enough data (n=11)
+  KDFW  fix 35-60 nm out  40 min climbing        model    not enough data (n=1)
+  KDFW  fix 35-60 nm out  40 min level           model    not enough data (n=7)
+  KDFW  fix 35-60 nm out  60 min level           model    not enough data (n=6)
+  KDFW  landing           10 min descending      model    not enough data (n=13)
+  KDFW  landing           10 min level           model    not enough data (n=1)
+  KDFW  landing           19 min descending      model    not enough data (n=12)
+  KDFW  landing           19 min level           model    not enough data (n=1)
+  KDFW  landing           20 min descending      model    not enough data (n=12)
+  KDFW  landing           20 min level           model    not enough data (n=1)
+  KDFW  landing           40 min descending      model    not enough data (n=1)
+  KDFW  landing           40 min level           model    not enough data (n=9)
+  KDFW  landing           40 min unknown         model    not enough data (n=2)
+  KDFW  landing           60 min climbing        model    not enough data (n=1)
+  KDFW  landing           60 min level           model    not enough data (n=8)
+
+No apparent ATC delay
+  KATL  fix 35-60 nm out  10 min                 model    typical 40, mean 11, MAE 56, RMSE 74, p95 160, worst -243 s (n=36)
+                                                 baseline typical 58, mean -54, MAE 61, RMSE 73, p95 130, worst -147 s (n=36)
+  KATL  fix 35-60 nm out  19 min                 model    typical 58, mean 44, MAE 103, RMSE 219, p95 294, worst 1153 s (n=34)
+                                                 baseline typical 110, mean -39, MAE 124, RMSE 202, p95 296, worst 949 s (n=34)
+  KATL  fix 35-60 nm out  20 min                 model    typical 58, mean 11, MAE 74, RMSE 97, p95 233, worst -298 s (n=33)
+                                                 baseline typical 111, mean -70, MAE 111, RMSE 136, p95 246, worst -312 s (n=33)
+  KATL  fix 35-60 nm out  40 min                 model    not enough data (n=28)
+  KATL  fix 35-60 nm out  60 min                 model    not enough data (n=24)
+  KATL  landing           10 min                 model    not enough data (n=5)
+  KATL  landing           19 min                 model    not enough data (n=11)
+  KATL  landing           20 min                 model    not enough data (n=11)
+  KATL  landing           40 min                 model    not enough data (n=11)
+  KATL  landing           60 min                 model    not enough data (n=10)
+  KDFW  fix 35-60 nm out  10 min                 model    not enough data (n=11)
+  KDFW  fix 35-60 nm out  19 min                 model    not enough data (n=11)
+  KDFW  fix 35-60 nm out  20 min                 model    not enough data (n=11)
+  KDFW  fix 35-60 nm out  40 min                 model    not enough data (n=8)
+  KDFW  fix 35-60 nm out  60 min                 model    not enough data (n=6)
+  KDFW  landing           10 min                 model    not enough data (n=4)
+  KDFW  landing           19 min                 model    not enough data (n=9)
+  KDFW  landing           20 min                 model    not enough data (n=9)
+  KDFW  landing           40 min                 model    not enough data (n=11)
+  KDFW  landing           60 min                 model    not enough data (n=8)
+
+Take-off to a fix 15-40 min away
+  A20N                                           model    not enough data (n=2)
+  A21N                                           model    not enough data (n=6)
+  A319                                           model    not enough data (n=3)
+  A320                                           model    not enough data (n=9)
+  A321                                           model    not enough data (n=17)
+  A333                                           model    not enough data (n=1)
+  A346                                           model    not enough data (n=1)
+  A359                                           model    not enough data (n=13)
+  B350                                           model    not enough data (n=1)
+  B38M                                           model    not enough data (n=5)
+  B712                                           model    not enough data (n=1)
+  B737                                           model    not enough data (n=4)
+  B738                                           model    not enough data (n=10)
+  B739                                           model    not enough data (n=5)
+  B742                                           model    not enough data (n=3)
+  B748                                           model    not enough data (n=2)
+  B752                                           model    not enough data (n=25)
+  B763                                           model    not enough data (n=2)
+  B772                                           model    not enough data (n=3)
+  B77L                                           model    not enough data (n=1)
+  B77W                                           model    not enough data (n=2)
+  B789                                           model    not enough data (n=1)
+  BCS3                                           model    not enough data (n=2)
+  BE36                                           model    not enough data (n=1)
+  C25C                                           model    not enough data (n=1)
+  C680                                           model    not enough data (n=1)
+  C700                                           model    not enough data (n=2)
+  C750                                           model    not enough data (n=2)
+  CL60                                           model    not enough data (n=2)
+  CRJ9                                           model    not enough data (n=2)
+  E145                                           model    not enough data (n=1)
+  E55P                                           model    not enough data (n=3)
+  E75L                                           model    not enough data (n=4)
+  GA7C                                           model    not enough data (n=2)
+  GLEX                                           model    not enough data (n=3)
+  HDJT                                           model    not enough data (n=2)
+  MD11                                           model    not enough data (n=1)
+  MD88                                           model    not enough data (n=1)
+  PC12                                           model    not enough data (n=2)
+  all types                                      model    typical 76, mean -59, MAE 112, RMSE 169, p95 277, worst 919 s (n=149)
+                                                 baseline typical 300, mean -285, MAE 300, RMSE 324, p95 462, worst -791 s (n=149)
+
+Error in predicted spacing between neighbours, 20 min out
+  KATL fix 35-60 nm out                          model    not enough data (n=7)
+  KATL landing                                   model    not enough data (n=19)
+  KDFW landing                                   model    not enough data (n=3)
+
+20 s extra spacing: pairs that closed up by no more than 20 s, against the spacing predicted 20 min out
+  KATL fix 35-60 nm out                          not enough data (n=7)
+  KATL landing                                   not enough data (n=19)
+  KDFW landing                                   not enough data (n=3)
+
+Release window: take-off to a fix 15-40 min away, from the real take-off time
+  within 20 s either way                         17.4% covered, 95% interval 12.2-24.3% (n=149): DOES NOT HOLD against 95.0%
+  within 60 s either way                         40.3% covered, 95% interval 32.7-48.3% (n=149): DOES NOT HOLD against 95.0%
+  Whether pilots can take off within the window cannot be measured here: nobody was given a release.
+```
+
+</details>
